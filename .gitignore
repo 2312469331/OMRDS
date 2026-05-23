@@ -1,0 +1,44 @@
+# Python相关
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+# 日志文件
+*.log
+logs/*.log
+# 数据文件
+data/step_files/
+data/*.csv
+*.stp
+*.step
+*.prt
+*.par
+*.pdf
+# 机械文件
+mechanical/*.xml
+# 临时文件
+*.tmp
+*.bak
+*~
+# IDE相关
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+# 构建产物
+dist/
+build/
+*.egg-info/
+# 备份文件
+backups/
+# 数据输出目录
+material/
+models/
+plots/
+pareto_plots/
+pareto_csv/
+# 运行时生成的数据
+history_iterations.csv
+nx_integration/nx_failures.csv
