@@ -208,8 +208,7 @@ def main():
             doe_results = run_doe_batch(n_samples=DOE_SAMPLES)
             
             logger.info(f"初始DOE+参数建模+仿真完成，获得 {len(doe_results)} 条结果")
-            # 替换前：17行代码
-            # 替换后：3行代码
+
             logger.info(f"开始生成测试集...")
             test_results = generate_test_set(NX_EXPORT_ROOT, MECHANICAL_WORKERS)
             test_results['source'] = 'test'
