@@ -3,28 +3,57 @@
 # =====================================================================
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import os
 from config import DESIGN_VARS
-
-# 1. 设置字体族为 sans-serif，这样会自动使用 font.sans-serif 列表中的字体进行回退
-plt.rcParams['font.family'] = 'sans-serif'        # 改为 'sans-serif'
-
-# 2. 设置 sans-serif 回退字体列表（DejaVu Sans 优先，然后中文字体）
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']   # 中文字体优先
-# 3. 强制使用普通连字符（避免 U+2212 警告）
-plt.rcParams['axes.unicode_minus'] = False
-
-# 4. 数学字体集使用 dejavusans，与主字体风格一致
-plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-# 5. 字体大小保持不变
-plt.rcParams['font.size'] = 18
-plt.rcParams['axes.titlesize'] = 18
-plt.rcParams['axes.labelsize'] = 18
-plt.rcParams['xtick.labelsize'] = 18
-plt.rcParams['ytick.labelsize'] = 18
-plt.rcParams['legend.fontsize'] = 18
+import matplotlib
+matplotlib.use('Agg')               # 必须在 import pyplot 之前！
+import matplotlib.pyplot as plt
+# ========================= 全局缩放与路径 =========================
+FONT_SCALE = 1.0                     # 全局字体缩放系数，1.0 为五号字基准
+DEFAULT_SAVE_DIR = "./plots"         # 图片默认保存路径
+# ========================= 排版相关 =========================
+WORD_PAGE_WIDTH_CM = 14.66           # A4 有效内容宽度（厘米）
+INCH_TO_CM = 2.54                    # 厘米转英寸的换算系数
+# 图片宽度占页面宽度的比例选项
+WIDTH_RATIOS = {
+    '1': 1.0,      # 全宽
+    '1/2': 0.5,    # 半宽
+    '1/3': 0.333,  # 三分之一宽
+    '1/4': 0.25    # 四分之一宽
+}
+DEFAULT_WIDTH_RATIO = '1/2'          # 默认图片宽度比例
+DEFAULT_ASPECT_RATIO = 1             # 默认图片宽高比（宽 / 高）
+# ========================= 科学计数法 =========================
+SCI_LIMITS = (-2, 2)                 # 刻度数值超出 10⁻² ~ 10² 时使用科学计数法
+# ========================= 显示开关 =========================
+SHOW_TITLE = False                   # 是否显示图标题
+SHOW_AXIS_LABELS = True              # 是否显示坐标轴标签
+SHOW_LEGEND = True                   # 是否显示图例
+SHOW_GRID = True                     # 是否显示网格
+SHOW_TICK_LABELS = True              # 是否显示刻度标签
+# ========================= Matplotlib 全局配置 =========================
+plt.rcParams.update({
+    # ---- 字体 ----
+    'font.family': 'sans-serif',
+    'font.sans-serif': ['SimHei', 'Microsoft YaHei', 'DejaVu Sans'],  # 黑体（若需宋体，请改用 serif 系列）
+    # 3. 强制使用普通连字符（避免 U+2212 警告）
+    'axes.unicode_minus': False,
+    # 4. 数学字体集使用 dejavusans，与主字体风格一致
+    'mathtext.fontset': 'dejavusans',
+    'font.size': 9.0 * FONT_SCALE,   # 全局默认字号（小五号，确保未单独指定的文字不会太大）
+    'axes.unicode_minus': False,     # 正确显示负号
+    # ---- 各元素字号（严格执行：只有标题可用五号 10.5 pt，其余均 ≤ 10.5 pt） ----
+    'axes.titlesize': 10.5 * FONT_SCALE,    # 子图标题（五号，最大字号）
+    'axes.labelsize': 10.5 * FONT_SCALE,     # 坐标轴标签（小五号）
+    'xtick.labelsize': 8 * FONT_SCALE,    # 横轴刻度标签（六号）
+    'ytick.labelsize': 8 * FONT_SCALE,    # 纵轴刻度标签（六号）
+    'legend.fontsize': 8 * FONT_SCALE,    # 图例文字（六号略小）
+    'figure.titlesize': 10.5 * FONT_SCALE,  # 整张图的标题（五号，最大字号）
+    'lines.markersize': 2 * FONT_SCALE,    # 点的大小（六号）
+    # ---- 刻度格式 ----
+    'axes.formatter.use_mathtext': False,   # 不使用数学文本格式
+    'axes.formatter.limits': SCI_LIMITS,    # 科学计数法阈值
+})
 
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import ConstantKernel as C, RBF
@@ -36,7 +65,7 @@ from utils.logger import setup_logger
 import time
 logger = setup_logger("surrogate_training")
 class SurrogateModel:
-    def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf')):
+    def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg')):
         self.scaler_X = StandardScaler()
         # 为每个目标创建独立的 scaler，避免不同的目标相互污染
         self.scaler_y_dict = {}
@@ -47,7 +76,6 @@ class SurrogateModel:
         self.dpi = dpi
         self.formats = formats
         os.makedirs(save_dir, exist_ok=True)
-
     def fit(self, X, y, target_names=None):
             if isinstance(X, pd.DataFrame):
                 X_arr = X.values
@@ -55,52 +83,40 @@ class SurrogateModel:
             else:
                 X_arr = X
                 self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]  # ★ 加这行
-
             if target_names is not None:
                 self.target_names = target_names
-
-
             X_scaled = self.scaler_X.fit_transform(X_arr)
             n_dim = X_scaled.shape[1]
-
             for i, name in enumerate(self.target_names):
                 y_i = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
                 scaler_y = StandardScaler()
                 scaler_y.fit(y_i.reshape(-1, 1))
                 self.scaler_y_dict[name] = scaler_y
                 y_scaled = scaler_y.transform(y_i.reshape(-1, 1)).ravel()
-
                 from sklearn.gaussian_process.kernels import Matern, WhiteKernel
-
                 kernel = C(1.0, (1e-4, 1e4)) \
                 * Matern(
                         length_scale=np.ones(n_dim),
                         length_scale_bounds=(1e-3, 1e5),
                         nu=2.5
                     )
-
                 if name == 'max_stress_value':
                     alpha_val = 0.05
                 elif name == 'max_deform_value':
                     alpha_val = 0.01
                 else:
                     alpha_val = 0.005
-
                 gp = GaussianProcessRegressor(
                     kernel=kernel,
                     alpha=alpha_val,
                     n_restarts_optimizer=20,
                     random_state=42
                 )
-
                 gp.fit(X_scaled, y_scaled)
                 self.models[name] = gp
-
                 logger.info(f"  [{name}] 最优核参数: {gp.kernel_}")
                 logger.info(f"  [{name}] 对数边际似然: {gp.log_marginal_likelihood_value_:.4f}")
-
             self._cross_validate(X_arr, y, cv=5)
-
     def predict(self, X):
         if isinstance(X, pd.DataFrame):
             X_arr = X.values
@@ -170,41 +186,56 @@ class SurrogateModel:
         else:
             X_arr = X
         X_scaled = self.scaler_X.transform(X_arr)
+
+        # ----- 根据全局配置计算诊断图尺寸（1/3 页宽，保持原图宽高比 1.2） -----
+        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
+        diag_width = page_width_inch * WIDTH_RATIOS['1/3']
+        diag_height = diag_width / 1.2            # 原图 (6,5) 宽高比 6/5 = 1.2
+
         for i, name in enumerate(self.target_names):
             y_true = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
             y_pred_scaled, y_std = self.models[name].predict(X_scaled, return_std=True)
-            # 使用独立 scaler 反标准化
             y_pred = self.scaler_y_dict[name].inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
             residuals = y_true - y_pred
             suffix = f"_iter{iteration}" if iteration is not None else ""
 
             # 1) 预测 vs 真实
-            fig_pred, ax_pred = plt.subplots(figsize=(6, 5))
+            fig_pred, ax_pred = plt.subplots(figsize=(diag_width, diag_height))
             ax_pred.scatter(y_true, y_pred, alpha=0.7, edgecolors='k', label='预测值')
             ax_pred.plot([y_true.min(), y_true.max()], [y_true.min(), y_true.max()], 'r--', label='理想线')
             ax_pred.set_xlabel('真实值')
             ax_pred.set_ylabel('预测值')
-            # ax_pred.set_title(f'{name} - 预测值与真实值对比')
-            ax_pred.legend()
+            if SHOW_TITLE:                     # 根据全局开关控制标题
+                ax_pred.set_title(f'{name} - 预测值与真实值对比')
+            if SHOW_LEGEND:
+                ax_pred.legend()
+            if SHOW_GRID:
+                ax_pred.grid(True, alpha=0.3)
             self._save_fig(fig_pred, f"{name}_pred_vs_true{suffix}")
             plt.close(fig_pred)
 
             # 2) 残差图
-            fig_res, ax_res = plt.subplots(figsize=(6, 5))
+            fig_res, ax_res = plt.subplots(figsize=(diag_width, diag_height))
             ax_res.scatter(y_pred, residuals, alpha=0.7, edgecolors='k')
             ax_res.axhline(y=0, color='r', linestyle='--')
             ax_res.set_xlabel('预测值')
             ax_res.set_ylabel('残差')
-            # ax_res.set_title(f'{name} - 残差图')
+            if SHOW_TITLE:
+                ax_res.set_title(f'{name} - 残差图')
+            if SHOW_GRID:
+                ax_res.grid(True, alpha=0.3)
             self._save_fig(fig_res, f"{name}_residuals{suffix}")
             plt.close(fig_res)
 
             # 3) 误差分布直方图
-            fig_hist, ax_hist = plt.subplots(figsize=(6, 5))
+            fig_hist, ax_hist = plt.subplots(figsize=(diag_width, diag_height))
             ax_hist.hist(residuals, bins=20, edgecolor='k', alpha=0.7)
             ax_hist.set_xlabel('预测误差')
             ax_hist.set_ylabel('频数')
-            # ax_hist.set_title(f'{name} - 误差分布')
+            if SHOW_TITLE:
+                ax_hist.set_title(f'{name} - 误差分布')
+            if SHOW_GRID:
+                ax_hist.grid(True, alpha=0.3)
             self._save_fig(fig_hist, f"{name}_error_hist{suffix}")
             plt.close(fig_hist)
 
@@ -222,45 +253,62 @@ class SurrogateModel:
         importance = {}
         for i, name in enumerate(self.target_names):
             lengths = self.models[name].kernel_.get_params()['k2__length_scale']
-
             if np.isscalar(lengths):
                 lengths = np.full(n_vars, lengths)
             imp = 1.0 / (lengths + 1e-12)
             importance[name] = imp / imp.sum()
 
+        # ----- 根据全局配置计算敏感性条形图尺寸（全宽，保持原图宽高比 1.6） -----
+        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
+        sens_width = page_width_inch * WIDTH_RATIOS['1']      # 全宽
+        sens_height = sens_width / 1.6                        # 原 (8,5) 宽高比 8/5 = 1.6
+
         for i, name in enumerate(self.target_names):
             imp = importance[name]
-            fig_bar, ax_bar = plt.subplots(figsize=(8, 5))
+            suffix = f"_iter{iteration}" if iteration is not None else ""
+
+            # --- 敏感性条形图 ---
+            fig_bar, ax_bar = plt.subplots(figsize=(sens_width, sens_height))
             idx_sorted = np.argsort(imp)[::-1]
             ax_bar.bar(range(n_vars), imp[idx_sorted], edgecolor='k', alpha=0.7)
             ax_bar.set_xticks(range(n_vars))
             ax_bar.set_xticklabels(np.array(var_names)[idx_sorted], rotation=45, ha='right')
             ax_bar.set_ylabel('敏感性 (1/长度尺度)')
-            # ax_bar.set_title(f'{name} - 变量敏感性')
+            if SHOW_TITLE:
+                ax_bar.set_title(f'{name} - 变量敏感性')
+            if SHOW_GRID:
+                ax_bar.grid(True, alpha=0.3)
             plt.tight_layout()
-            suffix = f"_iter{iteration}" if iteration is not None else ""
             self._save_fig(fig_bar, f"{name}_sensitivity{suffix}")
             plt.close(fig_bar)
 
+            # --- 主效应子图（全宽，每个子图宽度 = 全宽 / 子图数，保持原宽高比 1.25） ---
             top_idx = np.argsort(imp)[-top_k:][::-1]
-            fig_me, axes_me = plt.subplots(1, len(top_idx), figsize=(5*len(top_idx), 4))
-            if len(top_idx) == 1:
+            n_sub = len(top_idx)
+            sub_width = sens_width / n_sub
+            sub_height = sub_width / 1.25               # 原每个子图 (5,4) 宽高比 5/4 = 1.25
+            fig_me, axes_me = plt.subplots(1, n_sub, figsize=(sens_width, sub_height))
+            if n_sub == 1:
                 axes_me = [axes_me]
             for j, var_i in enumerate(top_idx):
                 X_test = np.tile(X_arr.mean(axis=0), (100, 1))
                 grid = np.linspace(X_arr[:, var_i].min(), X_arr[:, var_i].max(), 100)
                 X_test[:, var_i] = grid
                 pred_y, _ = self.models[name].predict(self.scaler_X.transform(X_test), return_std=True)
-                # 使用独立 scaler 反标准化
                 y_plot = self.scaler_y_dict[name].inverse_transform(pred_y.reshape(-1, 1)).ravel()
                 axes_me[j].plot(grid, y_plot, 'b-')
-                # 如果你没有把单位传进类里，可以直接从 feature_name 推断，或者在这里硬编码一次
-                # 假设你可以拿到单位：
-                unit = DESIGN_VARS.get(var_names[var_i], ("", ""))[1] # 获取单位
-                axes_me[j].set_xlabel(f"{var_names[var_i]} ({unit})")
+                # 单位处理
+                try:
+                    unit = DESIGN_VARS.get(var_names[var_i], ("", ""))[1]
+                except NameError:
+                    unit = ""
+                xlabel = f"{var_names[var_i]} ({unit})" if unit else var_names[var_i]
+                axes_me[j].set_xlabel(xlabel)
                 axes_me[j].set_ylabel(name)
-                # axes_me[j].set_title(f'{var_names[var_i]}的主效应')
-                axes_me[j].grid(True, alpha=0.3)
+                if SHOW_TITLE:
+                    axes_me[j].set_title(f'{var_names[var_i]} 的主效应')
+                if SHOW_GRID:
+                    axes_me[j].grid(True, alpha=0.3)
             plt.tight_layout()
             self._save_fig(fig_me, f"{name}_main_effects{suffix}")
             plt.close(fig_me)
@@ -275,6 +323,14 @@ class SurrogateModel:
         n_vars = X_arr.shape[1]
         if n_vars < 2:
             return
+
+        # ----- 2D 图使用半宽，保持原图宽高比 4/3 -----
+        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
+        plot2d_width = page_width_inch * WIDTH_RATIOS['1/2']
+        plot2d_height = plot2d_width / (4/3)        # 原 (8,6) 宽高比 8/6 = 4/3
+        # 3D 图使用 70% 半宽，保持原宽高比 10/7
+        plot3d_width = page_width_inch * 0.7
+        plot3d_height = plot3d_width / (10/7)
 
         for i, name in enumerate(self.target_names):
             lengths = self.models[name].kernel_.get_params()['k2__length_scale']
@@ -292,67 +348,73 @@ class SurrogateModel:
             X_grid[:, v2] = g2.ravel()
 
             pred, sigma = self.models[name].predict(self.scaler_X.transform(X_grid), return_std=True)
-            # 反标准化预测值
             pred_real = self.scaler_y_dict[name].inverse_transform(pred.reshape(-1, 1)).ravel().reshape(g1.shape)
-            # 不确定性缩放
             sigma_real = self.scaler_y_dict[name].scale_[0] * sigma.reshape(g1.shape)
 
             y_true = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
             suffix = f"_iter{iteration}" if iteration is not None else ""
 
             # 1) 预测等高线
-            fig1, ax1 = plt.subplots(figsize=(8, 6))
+            fig1, ax1 = plt.subplots(figsize=(plot2d_width, plot2d_height))
             sc = ax1.scatter(X_arr[:, v1], X_arr[:, v2], c=y_true, cmap='viridis', edgecolors='k', label='数据点')
             plt.colorbar(sc, ax=ax1, label=name)
             cont = ax1.contour(g1, g2, pred_real, levels=10, colors='red', linewidths=1.5)
-            ax1.clabel(cont, inline=True, fontsize=18)
+            ax1.clabel(cont, inline=True)                     # 去掉 fontsize，使用全局字号
             ax1.set_xlabel(var_names[v1])
             ax1.set_ylabel(var_names[v2])
-            # ax1.set_title(f'{name} - Kriging预测等高线')
-            ax1.legend()
+            if SHOW_TITLE:
+                ax1.set_title(f'{name} - Kriging预测等高线')
+            if SHOW_LEGEND:
+                ax1.legend()
+            if SHOW_GRID:
+                ax1.grid(True, alpha=0.3)
             self._save_fig(fig1, f"{name}_2d_pred_contour{suffix}")
             plt.close(fig1)
 
             # 2) 不确定性热力图
-            fig2, ax2 = plt.subplots(figsize=(8, 6))
+            fig2, ax2 = plt.subplots(figsize=(plot2d_width, plot2d_height))
             im = ax2.contourf(g1, g2, sigma_real, cmap='hot', levels=15)
             plt.colorbar(im, ax=ax2, label='预测不确定性 (σ)')
             ax2.scatter(X_arr[:, v1], X_arr[:, v2], c='white', edgecolors='k', s=10)
             ax2.set_xlabel(var_names[v1])
             ax2.set_ylabel(var_names[v2])
-            # ax2.set_title(f'{name} - 预测不确定性')
+            if SHOW_TITLE:
+                ax2.set_title(f'{name} - 预测不确定性')
+            if SHOW_GRID:
+                ax2.grid(True, alpha=0.3)
             self._save_fig(fig2, f"{name}_2d_uncertainty{suffix}")
             plt.close(fig2)
 
             # 3) 绝对误差散点图
             y_pred_train = self.models[name].predict(self.scaler_X.transform(X_arr), return_std=False)
-            # 使用独立 scaler 反标准化
             y_pred_train = self.scaler_y_dict[name].inverse_transform(y_pred_train.reshape(-1, 1)).ravel()
             abs_err = np.abs(y_true - y_pred_train)
-            fig3, ax3 = plt.subplots(figsize=(8, 6))
+            fig3, ax3 = plt.subplots(figsize=(plot2d_width, plot2d_height))
             sp = ax3.scatter(X_arr[:, v1], X_arr[:, v2], c=abs_err, cmap='Reds', edgecolors='k')
             plt.colorbar(sp, ax=ax3, label='绝对误差')
             ax3.set_xlabel(var_names[v1])
             ax3.set_ylabel(var_names[v2])
-            # ax3.set_title(f'{name} - 训练集绝对误差')
+            if SHOW_TITLE:
+                ax3.set_title(f'{name} - 训练集绝对误差')
+            if SHOW_GRID:
+                ax3.grid(True, alpha=0.3)
             self._save_fig(fig3, f"{name}_2d_abs_error{suffix}")
             plt.close(fig3)
 
             # 4) 3D 响应曲面
-            fig4 = plt.figure(figsize=(10, 7))
+            fig4 = plt.figure(figsize=(plot3d_width, plot3d_height))
             ax4 = fig4.add_subplot(111, projection='3d')
             ax4.scatter(X_arr[:, v1], X_arr[:, v2], y_true, c='blue', marker='o', label='真实数据')
-            surf = ax4.plot_surface(g1, g2, pred_real, cmap='viridis', alpha=0.6, label='Kriging代理')
-            # ... 设置坐标轴 ...
-            # 添加图例（需配合 proxy artist 解决 3D surface 图例不显示的问题）
+            surf = ax4.plot_surface(g1, g2, pred_real, cmap='viridis', alpha=0.6)
             from matplotlib.patches import Patch
             legend_elements = [Patch(facecolor='blue', label='真实数据'),
-                            Patch(facecolor='green', label='Kriging代理')]
+                               Patch(facecolor='green', label='Kriging代理')]
             ax4.legend(handles=legend_elements, loc='upper right')
             ax4.set_xlabel(var_names[v1])
             ax4.set_ylabel(var_names[v2])
             ax4.set_zlabel(name)
-            # ax4.set_title(f'{name} - 3D响应曲面')
+            if SHOW_TITLE:
+                ax4.set_title(f'{name} - 3D响应曲面')
             fig4.colorbar(surf, ax=ax4, shrink=0.5, aspect=10)
             self._save_fig(fig4, f"{name}_3d_surface{suffix}")
             plt.close(fig4)
@@ -363,5 +425,7 @@ class SurrogateModel:
             path = os.path.join(self.save_dir, f"{base_name}.{fmt}")
             if fmt == 'pdf':
                 fig.savefig(path, bbox_inches='tight', transparent=True)
-            else:
+            elif fmt == 'svg':
+                fig.savefig(path, bbox_inches='tight', transparent=True)
+            else:  # png 等
                 fig.savefig(path, dpi=self.dpi, bbox_inches='tight', transparent=True)

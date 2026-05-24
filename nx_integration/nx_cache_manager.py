@@ -4,26 +4,26 @@ import csv
 from pathlib import Path
 from typing import Set, Dict, List
 from utils.logger import setup_logger
+from config import NX_FAILURE_CACHE_FILE
 
 logger = setup_logger("nx_cache_manager")
 
 class NXFailureCache:
     """NX失败缓存管理器（客户端）"""
     
-    def __init__(self, cache_dir: str = None):
+    def __init__(self, cache_file: str = None):
         """
         初始化缓存管理器
         
         Args:
-            cache_dir: 缓存目录，默认为 nx_integration/cache
+            cache_file: 缓存文件路径，默认从 config.py 读取
         """
-        if cache_dir is None:
-            cache_dir = os.path.join(os.path.dirname(__file__), "cache")
+        if cache_file is None:
+            cache_file = NX_FAILURE_CACHE_FILE
         
-        self.cache_dir = Path(cache_dir)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_file = Path(cache_file)
+        self.cache_file.parent.mkdir(parents=True, exist_ok=True)
         
-        self.cache_file = self.cache_dir / "nx_failures.csv"
         self._cache = self._load_cache()
         
         logger.info(f"失败缓存管理器初始化完成，缓存文件: {self.cache_file}")

@@ -135,7 +135,7 @@ def get_nx_journal_path():
 # NX 服务基础配置
 NX_HOST = "localhost"
 NX_PORT = 9999  # 默认端口（手动启动，持续运行）
-NX_TOTAL_WORKERS = 4  # 总NX服务数量（包括固定端口9999）
+NX_TOTAL_WORKERS = 1  # 总NX服务数量（包括固定端口9999）
 NX_START_PORT = 9999  # 起始端口
 NX_MAX_RETRIES = 3  # 每个端口最大重试次数
 
@@ -170,6 +170,9 @@ NX_QUEUE_GET_TIMEOUT = 5.0  # 队列获取任务超时（秒）
 
 # NX 服务批次配置
 NX_DEFAULT_BATCH_SIZE = 100  # 默认批次大小
+
+# NX 失败缓存配置
+NX_FAILURE_CACHE_FILE = str(DATA_DIR / "nx_failures.csv")  # 失败缓存文件路径
 
 # ========== 采样与优化配置 ==========
 # DOE 采样配置

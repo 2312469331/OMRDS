@@ -14,7 +14,7 @@ from pymoo.indicators.hv import HV as HVIndicator
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 from scipy.stats import norm
 from scipy.spatial.distance import cdist
-
+from sampling.lhs_sampler import generate_lhs_samples
 logger = setup_logger(__name__)
 from botorch.models.model import Model
 from botorch.posteriors import Posterior
@@ -131,8 +131,30 @@ def nsga2_optimize(surr_model, bounds,
                    pop_size=200, n_gen=100, stress_limit=20e6, iteration=None):
     logger.info(f"第{iteration}轮优化开始-----------------------------------------------")
     problem = SurrogateProblem(surr_model, bounds, stress_limit=stress_limit, iteration=iteration)
+    # ==========================================
+    # ✅ 每一轮用不同的、可复现的 SEED
+    # ==========================================
+    # ==========================================
+    # 1. 设置本轮种子
+    current_seed = 42 + iteration * 100
+
+    # 2. 生成最优 LHS（DataFrame 格式）
+    X_initial_real = generate_lhs_samples(pop_size, seed=current_seed)
+
+    # 3. 🔥 去掉 sample_id 列 → 转成纯 numpy 数组
+    X_initial_real = X_initial_real.iloc[:, 1:].values
+
+    # 4. 获取上下界
+    xl = bounds[:, 0]
+    xu = bounds[:, 1]
+
+    # 5. 归一化到 0~1 给 pymoo/NSGA2 使用
+    X_initial_01 = (X_initial_real - xl) / (xu - xl)
+
+    # 3. 传给 NSGA2
     algorithm = NSGA2(
-        pop_size=pop_size, sampling=FloatRandomSampling(),
+        pop_size=pop_size,
+        sampling=X_initial_01,  # 你自己的最优LHS种群
         crossover=SBX(prob=0.9, eta=15),
         mutation=PM(prob=1.0 / problem.n_var, eta=15),
         eliminate_duplicates=True
@@ -142,7 +164,12 @@ def nsga2_optimize(surr_model, bounds,
 
     # ========== 诊断日志（不变） ==========
     if res.G is not None and len(res.G) > 0:
-        pred_stress = res.G[:, 0] + stress_limit * STRESS_LIMIT_MULTIPLIER
+        # 根据迭代次数确定实际使用的 multiplier
+        if iteration is not None and iteration < 5:
+            mult = STRESS_LIMIT_MULTIPLIER
+        else:
+            mult = 1.0
+        pred_stress = res.G[:, 0] + stress_limit * mult
         feasible_mask = res.G[:, 0] <= 0
         n_total = len(X_real)
         n_feasible = feasible_mask.sum()

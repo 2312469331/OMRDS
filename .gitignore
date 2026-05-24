@@ -28,6 +28,7 @@ data/*.csv
 # 构建产物
 dist/
 build/
+pareto_plots_large/
 *.egg-info/
 # 备份文件
 backups/

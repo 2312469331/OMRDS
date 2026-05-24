@@ -12,29 +12,8 @@ import numpy as np
 import pandas as pd
 import time
 import os
-import matplotlib
-import matplotlib
-matplotlib.use('Agg')            # 无 GUI 后端，只保存图片（不弹出窗口）
 import matplotlib.pyplot as plt
-# 1. 设置字体族为 sans-serif，这样会自动使用 font.sans-serif 列表中的字体进行回退
-plt.rcParams['font.family'] = 'sans-serif'        # 改为 'sans-serif'
-
-# 2. 设置 sans-serif 回退字体列表（DejaVu Sans 优先，然后中文字体）
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']   # 中文字体优先
-# 3. 强制使用普通连字符（避免 U+2212 警告）
-plt.rcParams['axes.unicode_minus'] = False
-
-# 4. 数学字体集使用 dejavusans，与主字体风格一致
-plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-# 5. 字体大小保持不变
-plt.rcParams['font.size'] = 18
-plt.rcParams['axes.titlesize'] = 18
-plt.rcParams['axes.labelsize'] = 18
-plt.rcParams['xtick.labelsize'] = 18
-plt.rcParams['ytick.labelsize'] = 18
-plt.rcParams['legend.fontsize'] = 18
-
+import sampling.surrogate_training
 from apis.doe_api import run_doe_batch, simulate_custom_params  # 需要您在 apis 中定义
 from sampling.surrogate_training import SurrogateModel
 from sampling.saea_optimizer import nsga2_optimize, select_new_points
@@ -211,7 +190,7 @@ def main():
             logger.info(f"初始DOE+参数建模+仿真完成，获得 {len(doe_results)} 条结果")
 
             logger.info(f"开始生成测试集...")
-            test_results = generate_test_set(NX_EXPORT_ROOT, MECHANICAL_WORKERS)
+            test_results = generate_test_set(NX_EXPORT_ROOT)
             test_results['source'] = 'test'
             test_results.to_csv('data/test_set_results.csv', index=False)
 
@@ -414,7 +393,6 @@ def main():
                 try:
                     new_results = simulate_custom_params(
                         params_list, NX_EXPORT_ROOT,
-                        n_workers=MECHANICAL_WORKERS,
                         iteration_label=iteration,   # ← 使用当前迭代号作为固定标识
                         csv_path="F:/code/solid/biye/OMRDS/src/system2/src/data/design_points.csv"
                     )
@@ -1386,7 +1364,6 @@ def plot_test_metrics_evolution(history_list, base_path='./plots'):
     history_list: 由 evaluate_test_set 返回的字典列表。
     base_path: 保存目录
     """
-    import matplotlib.pyplot as plt
     import pandas as pd
 
     df = pd.DataFrame(history_list)

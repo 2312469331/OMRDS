@@ -9,34 +9,6 @@ import csv
 import NXOpen
 import NXOpen.UF
 
-# 失败缓存文件路径
-FAILURE_CACHE_FILE = os.path.join(os.path.dirname(__file__), "nx_failures.csv")
-
-def load_failure_cache():
-    """加载失败缓存，返回失败文件名的集合"""
-    failures = set()
-    if os.path.exists(FAILURE_CACHE_FILE):
-        try:
-            with open(FAILURE_CACHE_FILE, 'r', encoding='utf-8') as f:
-                reader = csv.reader(f)
-                for row in reader:
-                    if row:
-                        failures.add(row[0])
-            print(f"已加载 {len(failures)} 个失败缓存项")
-        except Exception as e:
-            print(f"加载失败缓存失败: {e}")
-    return failures
-
-def save_failure_cache(failures):
-    """保存失败缓存到CSV文件"""
-    try:
-        with open(FAILURE_CACHE_FILE, 'w', encoding='utf-8', newline='') as f:
-            writer = csv.writer(f)
-            for filename in failures:
-                writer.writerow([filename])
-        print(f"已保存 {len(failures)} 个失败缓存项")
-    except Exception as e:
-        print(f"保存失败缓存失败: {e}")
 
 # 模板部件路径 - 优先从环境变量获取，其次尝试导入config，最后使用默认值
 try:
