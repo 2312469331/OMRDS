@@ -264,7 +264,7 @@ async def simulate_pareto_csv_async(csv_path: str, export_root: str, n_workers: 
 
     # 4. NX批量导出（异步）
     task_id = f"pareto_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers)
+    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers,batch_size=3)
 
     # 5. 筛选成功项
     success_items = [item for item in nx_response['detail'] if item['status'] == 'success']

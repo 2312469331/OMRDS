@@ -52,7 +52,7 @@ MECHANICAL_BATCH_MODE = False  # 图形界面模式：True=隐藏界面，False=
 # ========== ANSYS Discovery 配置 ==========
 DISCOVERY_WORKERS = 2          # 并行实例数（建议2个）
 DISCOVERY_TRANSPORT_MODE = "insecure"  # 传输模式
-DISCOVERY_ENABLED = True       # 是否启用 Discovery 体积计算
+DISCOVERY_ENABLED = False       # 是否启用 Discovery 体积计算
 DISCOVERY_HIDDEN = False       # 窗口显示模式：False=显示窗口，True=隐藏窗口后台运行
 
 # ========== NX 服务配置 ==========
@@ -187,7 +187,7 @@ ADAPTIVE_MAX_ITER = 5          # 最大加点轮数
 INFILL_STRATEGY = 'dhv'
 
 # 优化器配置
-STRESS_LIMIT_MULTIPLIER = 1.0  # 应力约束上限系数，用于诊断日志显示
+STRESS_LIMIT_MULTIPLIER = 1.1  # 应力约束上限系数，用于诊断日志显示
 
 # ========== 日志配置 ==========
 LOG_LEVEL = "INFO"

@@ -16,23 +16,24 @@ import matplotlib
 import matplotlib
 matplotlib.use('Agg')            # 无 GUI 后端，只保存图片（不弹出窗口）
 import matplotlib.pyplot as plt
-# 在 plt.rcParams 配置后添加
-# 删除这行无效的配置
-# plt.rcParams['fallback.fonts'] = ['DejaVu Sans', 'STIXGeneral']
+# 1. 设置字体族为 sans-serif，这样会自动使用 font.sans-serif 列表中的字体进行回退
+plt.rcParams['font.family'] = 'sans-serif'        # 改为 'sans-serif'
 
-# 改用这种方式处理字体回退
-plt.rcParams['font.family'] = ['sans-serif', 'STIXGeneral']
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
+# 2. 设置 sans-serif 回退字体列表（DejaVu Sans 优先，然后中文字体）
+plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']   # 中文字体优先
+# 3. 强制使用普通连字符（避免 U+2212 警告）
+plt.rcParams['axes.unicode_minus'] = False
 
-plt.rcParams['axes.unicode_minus'] = False          # 正常显示负号
-plt.rcParams['mathtext.fontset'] = 'stix'           # 数学符号（²、− 等）用 STIX
-# ========== 字体大小配置 ==========
-plt.rcParams['font.size'] = 18                     # 全局字体大小
-plt.rcParams['axes.titlesize'] = 18                 # 图表标题字体大小
-plt.rcParams['axes.labelsize'] = 18                 # 坐标轴标签字体大小
-plt.rcParams['xtick.labelsize'] = 18                # X轴刻度字体大小
-plt.rcParams['ytick.labelsize'] = 18                # Y轴刻度字体大小
-plt.rcParams['legend.fontsize'] = 18                # 图例字体大小
+# 4. 数学字体集使用 dejavusans，与主字体风格一致
+plt.rcParams['mathtext.fontset'] = 'dejavusans'
+
+# 5. 字体大小保持不变
+plt.rcParams['font.size'] = 18
+plt.rcParams['axes.titlesize'] = 18
+plt.rcParams['axes.labelsize'] = 18
+plt.rcParams['xtick.labelsize'] = 18
+plt.rcParams['ytick.labelsize'] = 18
+plt.rcParams['legend.fontsize'] = 18
 
 from apis.doe_api import run_doe_batch, simulate_custom_params  # 需要您在 apis 中定义
 from sampling.surrogate_training import SurrogateModel
@@ -663,7 +664,11 @@ def main():
             plt.savefig('./plots/final_pareto.png', dpi=300, bbox_inches='tight', transparent=True)
 
             # 图13：迭代改进量柱状图（可选）
-            hist_df = pd.read_csv('./history_iterations.csv')
+            
+            if os.path.exists('./history_iterations.csv'):
+                hist_df = pd.read_csv('./history_iterations.csv')
+            else:
+                print("警告: history_iterations.csv 不存在，跳过读取")
             hist_df['mass_improvement'] = hist_df['best_mass_kg'].diff().fillna(0)
             fig, ax = plt.subplots(figsize=(8, 5))
             ax.bar(hist_df['iteration'], hist_df['mass_improvement'], color='blue', alpha=0.7)

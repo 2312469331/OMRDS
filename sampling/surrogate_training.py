@@ -7,19 +7,24 @@ import matplotlib.pyplot as plt
 import os
 from config import DESIGN_VARS
 
-# 改用这种方式处理字体回退
-plt.rcParams['font.family'] = ['sans-serif', 'STIXGeneral']
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
+# 1. 设置字体族为 sans-serif，这样会自动使用 font.sans-serif 列表中的字体进行回退
+plt.rcParams['font.family'] = 'sans-serif'        # 改为 'sans-serif'
 
-plt.rcParams['axes.unicode_minus'] = False          # 正常显示负号
-plt.rcParams['mathtext.fontset'] = 'stix'           # 数学符号（²、− 等）用 STIX
-# ========== 字体大小配置 ==========
-plt.rcParams['font.size'] = 18                     # 全局字体大小
-plt.rcParams['axes.titlesize'] = 18                 # 图表标题字体大小
-plt.rcParams['axes.labelsize'] = 18                 # 坐标轴标签字体大小
-plt.rcParams['xtick.labelsize'] = 18                # X轴刻度字体大小
-plt.rcParams['ytick.labelsize'] = 18                # Y轴刻度字体大小
-plt.rcParams['legend.fontsize'] = 18                # 图例字体大小
+# 2. 设置 sans-serif 回退字体列表（DejaVu Sans 优先，然后中文字体）
+plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']   # 中文字体优先
+# 3. 强制使用普通连字符（避免 U+2212 警告）
+plt.rcParams['axes.unicode_minus'] = False
+
+# 4. 数学字体集使用 dejavusans，与主字体风格一致
+plt.rcParams['mathtext.fontset'] = 'dejavusans'
+
+# 5. 字体大小保持不变
+plt.rcParams['font.size'] = 18
+plt.rcParams['axes.titlesize'] = 18
+plt.rcParams['axes.labelsize'] = 18
+plt.rcParams['xtick.labelsize'] = 18
+plt.rcParams['ytick.labelsize'] = 18
+plt.rcParams['legend.fontsize'] = 18
 
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import ConstantKernel as C, RBF

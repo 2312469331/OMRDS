@@ -186,7 +186,6 @@ def start_nx_server(host='localhost', port=9999, template_path=None,
             def send(self, msg): pass
             def close(self): pass
         log_sender = DummyLogSender()
-    print(f"程序2启动，模板部件路径: {template_path}")
     # 注意这里不能用 print，可以用日志发送自己，或者忽略
     def log(msg):
         # 代替 print 的函数
@@ -208,7 +207,7 @@ def start_nx_server(host='localhost', port=9999, template_path=None,
     except Exception as e:
         log(f"无法打开模板部件: {e}")
         sys.exit(1)
-    print(f"程序3启动，模板部件路径: {template_path}")
+    print(f"程序启动，模板部件路径: {template_path}")
     # 注意这里不能用 print，可以用日志发送自己，或者忽略
     # 清空初始 UNDO 历史
     the_session.DeleteAllUndoMarks()

@@ -78,6 +78,7 @@ else:
 # 全局变量
 _pool = None
 _pool_size = 0
+_pool_lock = threading.Lock()
 
 
 class DiscoveryPool:
@@ -145,15 +146,16 @@ class DiscoveryPool:
     
     def close(self):
         """关闭所有实例"""
-        logger.info("正在关闭 Discovery 实例池...")
-        for i, modeler in enumerate(self.instances):
-            try:
-                modeler.close()
-                logger.info(f"Discovery 实例 {i+1} 已关闭")
-            except Exception as e:
-                logger.error(f"关闭 Discovery 实例 {i+1} 时出错: {e}")
-        self.instances.clear()
-        logger.info("Discovery 实例池已关闭")
+        with self._lock:
+            logger.info("正在关闭 Discovery 实例池...")
+            for i, modeler in enumerate(self.instances):
+                try:
+                    modeler.close()
+                    logger.info(f"Discovery 实例 {i+1} 已关闭")
+                except Exception as e:
+                    logger.error(f"关闭 Discovery 实例 {i+1} 时出错: {e}")
+            self.instances.clear()
+            logger.info("Discovery 实例池已关闭")
 
 
 def init_pool(n_workers=None, hidden=None):
@@ -167,16 +169,17 @@ def init_pool(n_workers=None, hidden=None):
     global _pool, _pool_size
     worker_num = n_workers or DISCOVERY_WORKERS
     
-    if _pool is not None and _pool_size == worker_num:
-        logger.info("Discovery 池已初始化，直接返回")
-        return
-    
-    shutdown_pool()
-    
-    logger.info(f"初始化 Discovery 池，{worker_num} 个实例（hidden={hidden if hidden is not None else DISCOVERY_HIDDEN}）...")
-    _pool = DiscoveryPool(worker_num, transport_mode=DISCOVERY_TRANSPORT_MODE, hidden=hidden)
-    _pool_size = worker_num
-    logger.info(f"Discovery 池初始化完成")
+    with _pool_lock:
+        if _pool is not None and _pool_size == worker_num:
+            logger.info("Discovery 池已初始化，直接返回")
+            return
+        
+        shutdown_pool()
+        
+        logger.info(f"初始化 Discovery 池，{worker_num} 个实例（hidden={hidden if hidden is not None else DISCOVERY_HIDDEN}）...")
+        _pool = DiscoveryPool(worker_num, transport_mode=DISCOVERY_TRANSPORT_MODE, hidden=hidden)
+        _pool_size = worker_num
+        logger.info(f"Discovery 池初始化完成")
 
 
 def shutdown_pool():

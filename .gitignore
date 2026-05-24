@@ -36,6 +36,3 @@ models/
 plots/
 pareto_plots/
 pareto_csv/
-# 运行时生成的数据
-history_iterations.csv
-nx_integration/nx_failures.csv
