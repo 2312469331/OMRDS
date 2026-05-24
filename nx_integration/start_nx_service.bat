@@ -2,13 +2,20 @@
 chcp 65001 >nul
 setlocal enabledelayedexpansion
 
-set "RUN_JOURNAL="
-set "found_count=0"
-
+:: 显示所有参数
 echo ================================================
 echo          NX Service Launcher
 echo ================================================
 echo.
+echo 参数列表:
+for %%i in (%*) do echo   %%i
+echo.
+echo 当前目录: %CD%
+echo 脚本目录: %~dp0
+echo.
+
+set "RUN_JOURNAL="
+set "found_count=0"
 
 :: Priority 1: Check environment variable UGII_BASE_DIR
 echo [Priority 1] Checking environment variable UGII_BASE_DIR...
@@ -64,10 +71,55 @@ if defined RUN_JOURNAL (
     echo Selected NX path:
     echo   !RUN_JOURNAL!
     echo.
+    
+    :: 获取端口参数（默认9999）
+    set "PORT=9999"
+    echo 参数数量: %1
+    echo 第一个参数: %1
+    if not "%1"=="" (
+        set "PORT=%1"
+        echo Using custom port: !PORT!
+    ) else (
+        echo Using default port: 9999
+    )
+    
+    :: 验证端口参数
+    if "!PORT!"=="" (
+        echo ERROR: Port parameter is empty!
+        pause
+        exit /b 1
+    )
+    
+    :: 验证端口是否为数字
+    echo !PORT!| findstr /r "^[0-9][0-9]*$" >nul
+    if errorlevel 1 (
+        echo ERROR: Port parameter is not a number: !PORT!
+        pause
+        exit /b 1
+    )
+    
+    echo.
     echo Starting NX service...
     echo ================================================
     echo.
-    "%RUN_JOURNAL%" "%~dp0nx_service.py"
+    echo 端口号: !PORT!
+    echo.
+    echo 启动NX服务...
+    
+    :: 设置环境变量并启动
+    set "NX_PORT=!PORT!"
+    echo 环境变量 NX_PORT: !NX_PORT!
+    echo.
+    "!RUN_JOURNAL!" "%~dp0nx_service.py"
+    
+    :: 检查NX服务是否成功启动
+    if errorlevel 1 (
+        echo ERROR: NX service failed to start!
+        echo Error code: %errorlevel%
+        exit /b %errorlevel%
+    )
+    
+    echo NX service completed successfully.
 ) else (
     echo ERROR: Cannot find valid NX installation!
     echo.
@@ -76,11 +128,9 @@ if defined RUN_JOURNAL (
     echo 2. Ensure NX is properly installed
     echo 3. Check registry for NX entries
     echo.
-    pause
     exit /b 1
 )
 
-pause
 exit /b 0
 
 :: Subroutine: Search for NX installations in registry

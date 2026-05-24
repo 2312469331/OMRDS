@@ -3,16 +3,32 @@ import pandas as pd
 from datetime import datetime
 from sampling.lhs_sampler import generate_lhs_samples, params_list_from_df
 from nx_integration.nx_client import batch_export_to_nx
+from nx_integration.nx_client_async import batch_export_to_nx_async
 from mechanical.simulator import run_batch_simulation
 from config import NX_EXPORT_ROOT, DOE_SAMPLES, LHS_SEED, DESIGN_POINTS_CSV
 from utils.logger import setup_logger
 import time
+import asyncio
 logger = setup_logger("doe_api")
 from pathlib import Path
-def run_doe_batch(n_samples: int = None, export_root: str = None, n_workers: int = None) -> pd.DataFrame:
+
+async def run_doe_batch_async(n_samples: int = None, export_root: str = None, n_workers: int = None, enable_discovery=None, discovery_hidden=None) -> pd.DataFrame:
     """
     执行完整的DOE流程：LHS采样 -> NX批量导出 -> Mechanical批量仿真
     返回包含结果的DataFrame。
+    
+    Args:
+        n_samples: 采样数量
+        export_root: 导出根目录
+        n_workers: 并行工作数
+        enable_discovery: 是否启用 Discovery 体积计算
+                          None: 使用 config.py 中的 DISCOVERY_ENABLED
+                          True: 强制启用
+                          False: 强制禁用
+        discovery_hidden: Discovery 窗口显示模式
+                          None: 使用 config.py 中的 DISCOVERY_HIDDEN
+                          False: 显示窗口
+                          True: 隐藏窗口后台运行
     """
 #     simulate_pareto_csv(
 #     csv_path=r"F:\code\solid\biye\OMRDS\src\system2\src\test\best_samples.csv",
@@ -74,8 +90,8 @@ def run_doe_batch(n_samples: int = None, export_root: str = None, n_workers: int
         samples_df.to_csv(design_points_file, index=False)
         logger.info(f"生成新的 task_id: {task_id}")
     
-    # 4. 调用NX批量导出
-    nx_response = batch_export_to_nx(task_id, export_root, params_list)
+    # 4. 调用NX批量导出（异步）
+    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers)
     
     # 5. 筛选成功项
     success_items = [item for item in nx_response['detail'] if item['status'] == 'success']
@@ -86,7 +102,7 @@ def run_doe_batch(n_samples: int = None, export_root: str = None, n_workers: int
     step_paths = [item['model_path'] for item in success_items]
     valid_params = [item['params'] for item in success_items]
     # 6. 仿真
-    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers)
+    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers, enable_discovery=enable_discovery, discovery_hidden=discovery_hidden)
     
     # 7. 添加sample_id（根据原始顺序，需要映射）
     # 简单做法：根据params匹配原始samples_df中的sample_id
@@ -119,10 +135,27 @@ def run_doe_batch(n_samples: int = None, export_root: str = None, n_workers: int
     return results_df
 
 
+def run_doe_batch(n_samples: int = None, export_root: str = None, n_workers: int = None, enable_discovery=None, discovery_hidden=None) -> pd.DataFrame:
+    """同步版本的 run_doe_batch（包装异步版本）
+    
+    Args:
+        n_samples: 采样数量
+        export_root: 导出根目录
+        n_workers: 并行工作数
+        enable_discovery: 是否启用 Discovery 体积计算
+                          None: 使用 config.py 中的 DISCOVERY_ENABLED
+                          True: 强制启用
+                          False: 强制禁用
+        discovery_hidden: Discovery 窗口显示模式
+                          None: 使用 config.py 中的 DISCOVERY_HIDDEN
+                          False: 显示窗口
+                          True: 隐藏窗口后台运行
+    """
+    return asyncio.run(run_doe_batch_async(n_samples, export_root, n_workers, enable_discovery, discovery_hidden))
 
 
 # apis/doe_api.py 中添加
-def simulate_custom_params(params_list, export_root, n_workers=None, iteration_label=None, csv_path=None):
+async def simulate_custom_params_async(params_list, export_root, n_workers=None, iteration_label=None, csv_path=None, enable_discovery=None, discovery_hidden=None):
     """迭代加点专用仿真函数，使用固定的 task_id 以保证缓存命中
     
     Args:
@@ -131,6 +164,14 @@ def simulate_custom_params(params_list, export_root, n_workers=None, iteration_l
         n_workers: 并行工作数
         iteration_label: 迭代标签
         csv_path: CSV文件路径，用于读取已有的 task_id 并与 iteration_label 结合
+        enable_discovery: 是否启用 Discovery 体积计算
+                          None: 使用 config.py 中的 DISCOVERY_ENABLED
+                          True: 强制启用
+                          False: 强制禁用
+        discovery_hidden: Discovery 窗口显示模式
+                          None: 使用 config.py 中的 DISCOVERY_HIDDEN
+                          False: 显示窗口
+                          True: 隐藏窗口后台运行
     """
     # 从CSV读取task_id（如果提供了csv_path）
     csv_task_id = None
@@ -152,21 +193,49 @@ def simulate_custom_params(params_list, export_root, n_workers=None, iteration_l
         from datetime import datetime
         task_id = f"iter_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     
-    nx_response = batch_export_to_nx(task_id, export_root, params_list)
+    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers)
     success_items = [item for item in nx_response['detail'] if item['status'] == 'success']
     if not success_items:
         raise RuntimeError("迭代导出全部失败，无法继续")
     
     step_paths = [item['model_path'] for item in success_items]
     valid_params = [item['params'] for item in success_items]
-    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers)
+    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers, enable_discovery=enable_discovery, discovery_hidden=discovery_hidden)
     results_df.insert(0, 'sample_id', [f"{task_id}_{i}" for i in range(len(results_df))])
     return results_df
 
 
+def simulate_custom_params(params_list, export_root, n_workers=None, iteration_label=None, csv_path=None, enable_discovery=None, discovery_hidden=None):
+    """同步版本的 simulate_custom_params（包装异步版本）
+    
+    Args:
+        params_list: 参数列表
+        export_root: 导出根目录
+        n_workers: 并行工作数
+        iteration_label: 迭代标签
+        csv_path: CSV文件路径，用于读取已有的 task_id 并与 iteration_label 结合
+        enable_discovery: 是否启用 Discovery 体积计算
+        discovery_hidden: Discovery 窗口显示模式
+    """
+    return asyncio.run(simulate_custom_params_async(params_list, export_root, n_workers, iteration_label, csv_path, enable_discovery, discovery_hidden))
 
-def simulate_pareto_csv(csv_path: str, export_root: str, n_workers: int = None) -> pd.DataFrame:
-    """读取Pareto前沿CSV → NX导出 → 仿真 → 返回结果"""
+
+async def simulate_pareto_csv_async(csv_path: str, export_root: str, n_workers: int = None, enable_discovery=None, discovery_hidden=None) -> pd.DataFrame:
+    """读取Pareto前沿CSV → NX导出 → 仿真 → 返回结果
+    
+    Args:
+        csv_path: CSV文件路径
+        export_root: 导出根目录
+        n_workers: 并行工作数
+        enable_discovery: 是否启用 Discovery 体积计算
+                          None: 使用 config.py 中的 DISCOVERY_ENABLED
+                          True: 强制启用
+                          False: 强制禁用
+        discovery_hidden: Discovery 窗口显示模式
+                          None: 使用 config.py 中的 DISCOVERY_HIDDEN
+                          False: 显示窗口
+                          True: 隐藏窗口后台运行
+    """
     from datetime import datetime
     from apis.doe_api import batch_export_to_nx, run_batch_simulation
     from config import DESIGN_VARS
@@ -193,9 +262,9 @@ def simulate_pareto_csv(csv_path: str, export_root: str, n_workers: int = None) 
         params_list.append(params)
     logger.info(f"从 {csv_path} 读取 {len(params_list)} 个Pareto设计点")
 
-    # 4. NX批量导出
+    # 4. NX批量导出（异步）
     task_id = f"pareto_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    nx_response = batch_export_to_nx(task_id, export_root, params_list)
+    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers)
 
     # 5. 筛选成功项
     success_items = [item for item in nx_response['detail'] if item['status'] == 'success']
@@ -207,7 +276,7 @@ def simulate_pareto_csv(csv_path: str, export_root: str, n_workers: int = None) 
     valid_params = [item['params'] for item in success_items]
 
     # 6. 仿真
-    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers)
+    results_df = run_batch_simulation(step_paths, valid_params, n_workers=n_workers, enable_discovery=enable_discovery, discovery_hidden=discovery_hidden)
 
     # 7. 添加sample_id
     results_df.insert(0, 'sample_id', [f"{task_id}_{i}" for i in range(len(results_df))])

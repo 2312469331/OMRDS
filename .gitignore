@@ -15,8 +15,6 @@ data/*.csv
 *.prt
 *.par
 *.pdf
-# 机械文件
-mechanical/*.xml
 # 临时文件
 *.tmp
 *.bak
@@ -34,7 +32,6 @@ build/
 # 备份文件
 backups/
 # 数据输出目录
-material/
 models/
 plots/
 pareto_plots/

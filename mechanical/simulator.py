@@ -4,7 +4,7 @@ import pandas as pd
 import os
 import threading
 from ansys.mechanical.core import LocalMechanicalPool,launch_mechanical
-from config import ANSYS_EXE_PATH, MECHANICAL_WORKERS, DESIGN_VARS, MATERIAL_XML_PATH
+from config import ANSYS_EXE_PATH, MECHANICAL_WORKERS, DESIGN_VARS, MATERIAL_XML_PATH, DISCOVERY_ENABLED
 from utils.logger import setup_logger
 import time
 logger = setup_logger("mechanical")
@@ -324,7 +324,24 @@ def _run_analysis(mechanical, step_path, params_dict):
         return fail
 
 # ---------- 批量仿真入口 ----------
-def run_batch_simulation(step_paths, params_list, n_workers=None, timeout=None):
+def run_batch_simulation(step_paths, params_list, n_workers=None, timeout=None, enable_discovery=None, discovery_hidden=None):
+    """
+    批量执行仿真
+    
+    Args:
+        step_paths: STEP 文件路径列表
+        params_list: 参数列表
+        n_workers: 并行工作数
+        timeout: 超时时间
+        enable_discovery: 是否启用 Discovery 体积计算
+                          None: 使用 config.py 中的 DISCOVERY_ENABLED
+                          True: 强制启用
+                          False: 强制禁用
+        discovery_hidden: Discovery 窗口显示模式
+                          None: 使用 config.py 中的 DISCOVERY_HIDDEN
+                          False: 显示窗口
+                          True: 隐藏窗口后台运行
+    """
     cache = _load_cache()
     completed_steps = set(cache.keys())
     failed_steps = _load_failed_cache()
@@ -451,6 +468,49 @@ def run_batch_simulation(step_paths, params_list, n_workers=None, timeout=None):
             err = params_list[idx].copy()
             err.update({"step_path": step, "success": False, "error": "未完成或仿真失败"})
             final_results.append(err)
+
+    # ========== Discovery 体积计算 ==========
+    # 确定是否启用 Discovery：优先使用参数，其次使用配置
+    discovery_enabled = enable_discovery if enable_discovery is not None else DISCOVERY_ENABLED
+    
+    if discovery_enabled and final_results:
+        try:
+            from discovery.simulator import run_batch_volume_calculation
+            
+            # 筛选出成功的任务进行体积计算
+            successful_steps = [r["step_path"] for r in final_results if r.get("success")]
+            
+            if successful_steps:
+                logger.info(f"开始 Discovery 体积计算，共 {len(successful_steps)} 个文件...")
+                volume_results = run_batch_volume_calculation(successful_steps, hidden=discovery_hidden)
+                
+                # 创建体积结果字典，便于查找
+                volume_dict = {r["step_path"]: r.get("volume_mm3") for r in volume_results if r.get("success")}
+                
+                # 将体积结果添加到最终结果中
+                for result in final_results:
+                    if result.get("success"):
+                        step_path = result["step_path"]
+                        if step_path in volume_dict:
+                            result["volume_mm3"] = volume_dict[step_path]
+                            logger.info(f"体积计算成功: {step_path} = {volume_dict[step_path]:.2f} mm³")
+                        else:
+                            result["volume_mm3"] = None
+                            logger.warning(f"体积计算失败: {step_path}")
+                    else:
+                        result["volume_mm3"] = None
+        except ImportError:
+            logger.warning("Discovery 模块未找到，跳过体积计算")
+        except Exception as e:
+            logger.error(f"Discovery 体积计算出错: {e}")
+    else:
+        # 如果未启用 Discovery，添加空的体积列
+        if discovery_enabled:
+            logger.info("Discovery 已启用但没有成功的仿真任务，跳过体积计算")
+        else:
+            logger.info("Discovery 体积计算已禁用")
+        for result in final_results:
+            result["volume_mm3"] = None
 
     return pd.DataFrame(final_results)
 

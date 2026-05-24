@@ -114,46 +114,78 @@ class LogSender:
     def close(self):
         self._close()
 
-def start_nx_server(host='localhost', port='9999', template_path=None,
+def start_nx_server(host='localhost', port=9999, template_path=None,
                     log_host=None, log_port=None):
     """
     启动 NX 常驻服务，监听 Socket 请求，批量导出 STEP 文件。
     保持 work_part 常开，使用 UNDO Mark 管理回滚，避免内存累积。
     所有日志消息通过 Socket 发送到 log_host:log_port。
+    
+    注意：只有端口9999（常驻实例）才使用日志功能，其他端口（临时实例）直接输出到控制台
     """
     if template_path is None:
         template_path = TEMPLATE_PATH
     print(f"程序启动，模板部件路径: {template_path}")
-    # 注意这里不能用 print，可以用日志发送自己，或者忽略
-    # ... 原有代码 ...
+    print(f"监听端口: {port}")
     
-    # 初始化日志发送器
-    if log_host is not None and log_port is not None:
-        log_sender = LogSender(log_host, log_port)
-        print(f"日志服务器地址: {log_host}:{log_port}")
-    else:
-        # 尝试从环境变量解析
-        if LOG_SERVER_ADDR:
-            parts = LOG_SERVER_ADDR.split(':')
-            if len(parts) == 2:
-                log_sender = LogSender(parts[0], int(parts[1]))
-            else:
-                log_sender = LogSender()  # 无效，后面会赋默认值
+    # 检查端口是否已被占用
+    try:
+        test_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        test_sock.bind((host, port))
+        test_sock.close()
+        print(f"端口 {port} 可用")
+    except OSError as e:
+        if e.winerror == 10048:  # 端口已被占用
+            print(f"错误: 端口 {port} 已被占用！")
+            print(f"请检查是否有其他NX实例正在运行，或手动关闭占用该端口的程序。")
+            print(f"可以使用以下命令检查端口占用:")
+            print(f"  netstat -ano | findstr :{port}")
+            print(f"  taskkill /PID <进程ID> /F")
+            return
         else:
-            log_sender = None  # 标识未初始化
+            print(f"端口检查失败: {e}")
+            return
     
-    # 如果 log_sender 无效（未连接或未创建），使用默认地址 localhost:9998
-    if log_sender is None or log_sender.sock is None:
-        try:
-            log_sender = LogSender('localhost', 9998)
-            print(f"日志服务器地址:")
-        except:
-            print(f"日志服务器连接失败: ")
-            # 连接默认地址失败，创建一个 dummy 发送器，所有 send 无操作
-            class DummyLogSender:
-                def send(self, msg): pass
-                def close(self): pass
-            log_sender = DummyLogSender()
+    # 判断是否为常驻实例（端口9999）
+    is_permanent = (port == 9999)
+    print(f"实例类型: {'常驻实例' if is_permanent else '临时实例'}")
+    
+    # 只有常驻实例才使用日志功能
+    if is_permanent:
+        # 初始化日志发送器
+        if log_host is not None and log_port is not None:
+            log_sender = LogSender(log_host, log_port)
+            print(f"日志服务器地址: {log_host}:{log_port}")
+        else:
+            # 尝试从环境变量解析
+            if LOG_SERVER_ADDR:
+                parts = LOG_SERVER_ADDR.split(':')
+                if len(parts) == 2:
+                    log_sender = LogSender(parts[0], int(parts[1]))
+                else:
+                    log_sender = None
+            else:
+                log_sender = None
+        
+        # 如果 log_sender 无效，尝试连接默认地址
+        if log_sender is None or log_sender.sock is None:
+            try:
+                log_sender = LogSender('localhost', 9998)
+                print(f"日志服务器地址: localhost:9998")
+            except:
+                print(f"日志服务器连接失败，使用控制台输出")
+                # 连接默认地址失败，创建一个 dummy 发送器
+                class DummyLogSender:
+                    def send(self, msg): pass
+                    def close(self): pass
+                log_sender = DummyLogSender()
+    else:
+        # 临时实例不使用日志功能
+        print(f"临时实例，不使用日志功能，直接输出到控制台")
+        class DummyLogSender:
+            def send(self, msg): pass
+            def close(self): pass
+        log_sender = DummyLogSender()
     print(f"程序2启动，模板部件路径: {template_path}")
     # 注意这里不能用 print，可以用日志发送自己，或者忽略
     def log(msg):
@@ -187,9 +219,11 @@ def start_nx_server(host='localhost', port='9999', template_path=None,
     log("已禁用 Redo 以节省内存")
     # 创建 Socket 服务器
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # 允许端口重用
     server.bind((host, port))
     server.listen(5)
     log(f"NX Server listening on {host}:{port}")
+    print(f"NX Server listening on {host}:{port}")
 
     # 批次计数器，用于定期清理 UNDO
     batch_counter = 0
@@ -219,6 +253,24 @@ def start_nx_server(host='localhost', port='9999', template_path=None,
                     log("空数据，关闭连接")
                     conn.close()
                     continue
+                
+                # 检查是否是握手请求
+                try:
+                    request = json.loads(data.decode('utf-8'))
+                    if request.get('type') == 'handshake':
+                        log("收到握手请求")
+                        response = {
+                            "type": "handshake",
+                            "status": "ok",
+                            "service": "nx_service"
+                        }
+                        response_data = json.dumps(response).encode('utf-8')
+                        conn.sendall(response_data)
+                        log("握手响应发送成功")
+                        conn.close()
+                        continue
+                except json.JSONDecodeError:
+                    pass
 
                 try:
                     request = json.loads(data.decode('utf-8'))
@@ -267,55 +319,50 @@ def process_request(request, session, work_part, log_func=print):
     export_root = request.get("export_root", "")
     file_type = request.get("file_type", "step")
     params_list = request.get("params_list", [])
-    
-    # 加载失败缓存
-    failure_cache = load_failure_cache()
+    start_idx = request.get("start_idx", 0)  # 原始起始索引
+    failed_files = request.get("failed_files", [])  # 客户端失败文件列表
     
     log_func(f"========== 开始处理任务 ==========")
     log_func(f"任务ID: {task_id}")
     log_func(f"导出根目录: {export_root}")
     log_func(f"文件类型: {file_type}")
     log_func(f"总样本数: {len(params_list)}")
+    log_func(f"原始起始索引: {start_idx}")
+    log_func(f"客户端失败文件数: {len(failed_files)}")
     os.makedirs(export_root, exist_ok=True)
     log_func(f"导出目录已创建/确认: {export_root}")
 
-    # 预检查：统计已存在的文件和失败缓存项
+    # 预检查：统计已存在的文件
     existing_count = 0
-    cached_fail_count = 0
-    for idx in range(len(params_list)):
-        model_path = os.path.join(export_root, f"{task_id}_model_{idx}.step")
+    for local_idx in range(len(params_list)):
+        original_idx = start_idx + local_idx
+        model_path = os.path.join(export_root, f"{task_id}_model_{original_idx}.step")
         if os.path.exists(model_path):
             existing_count += 1
-        # 使用文件名作为缓存键
-        filename = f"{task_id}_model_{idx}.step"
-        if filename in failure_cache:
-            cached_fail_count += 1
     
     if existing_count > 0:
         log_func(f"检测到 {existing_count} 个已存在的STEP文件")
-    if cached_fail_count > 0:
-        log_func(f"检测到 {cached_fail_count} 个失败缓存项")
 
     detail = []
-    new_failures = set()
     
-    for idx, params in enumerate(params_list):
-        log_func(f"---------- 样本 {idx+1}/{len(params_list)} 开始 ----------")
+    for local_idx, params in enumerate(params_list):
+        original_idx = start_idx + local_idx  # 原始索引
+        log_func(f"---------- 样本 {original_idx+1} (本地索引 {local_idx+1}/{len(params_list)}) 开始 ----------")
         log_func(f"参数内容: {params}")
         
-        # 生成文件名
-        filename = f"{task_id}_model_{idx}.step"
+        # 生成文件名（使用原始索引）
+        filename = f"{task_id}_model_{original_idx}.step"
         model_path = os.path.join(export_root, filename)
         
-        # 检查文件是否在失败缓存中
-        if filename in failure_cache:
-            log_func(f"文件 {filename} 在失败缓存中，直接标记为失败")
+        # 检查文件是否在客户端失败缓存中
+        if filename in failed_files:
+            log_func(f"文件 {filename} 在客户端失败缓存中，跳过处理")
             detail.append({
-                "idx": idx,
+                "idx": original_idx,  # 返回原始索引
                 "params": params,
                 "status": "fail",
                 "model_path": "",
-                "error_msg": f"文件 {filename} 在失败缓存中，跳过处理"
+                "error_msg": f"文件 {filename} 在客户端失败缓存中，跳过处理"
             })
             continue
         
@@ -323,7 +370,7 @@ def process_request(request, session, work_part, log_func=print):
         if os.path.exists(model_path):
             log_func(f"文件已存在，跳过导出: {model_path}")
             detail.append({
-                "idx": idx,
+                "idx": original_idx,  # 返回原始索引
                 "params": params,
                 "status": "success",
                 "model_path": model_path,
@@ -331,7 +378,7 @@ def process_request(request, session, work_part, log_func=print):
             })
             continue
         
-        mark_name = f"sample_{task_id}_{idx}"
+        mark_name = f"sample_{task_id}_{original_idx}"
         log_func(f"创建 Undo Mark: {mark_name}")
         mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, mark_name)
         
@@ -359,8 +406,8 @@ def process_request(request, session, work_part, log_func=print):
             session.UpdateManager.DoUpdate(mark)
             log_func(f"模型更新完成")
 
-           # 导出 STEP
-            model_path = os.path.join(export_root, f"{task_id}_model_{idx}.step")
+            # 导出 STEP
+            model_path = os.path.join(export_root, f"{task_id}_model_{original_idx}.step")
             log_func(f"开始导出 {file_type.upper()} 文件: {model_path}")
             if file_type.lower() == "step":
                 log_func("调用 StepCreator...")
@@ -388,20 +435,19 @@ def process_request(request, session, work_part, log_func=print):
             session.DeleteUndoMark(mark, mark_name)
             log_func(f"已删除 Undo Mark: {mark_name}")
             detail.append({
-                "idx": idx, "params": params, "status": "success",
-                "model_path": model_path, "error_msg": ""
+                "idx": original_idx,  # 返回原始索引
+                "params": params, 
+                "status": "success",
+                "model_path": model_path, 
+                "error_msg": ""
             })
-            log_func(f"样本 {idx} 处理成功 -> {model_path}")
+            log_func(f"样本 {original_idx} 处理成功 -> {model_path}")
         
         except Exception as e:
             error_msg = str(e)
-            log_func(f"!!! 样本 {idx} 发生异常: {error_msg}")
+            log_func(f"!!! 样本 {original_idx} 发生异常: {error_msg}")
             import traceback
             log_func(traceback.format_exc())
-            
-            # 记录失败的文件名到缓存
-            new_failures.add(filename)
-            log_func(f"记录失败文件: {filename}")
             
             try:
                 log_func(f"尝试回滚到 Undo Mark: {mark_name}")
@@ -413,12 +459,15 @@ def process_request(request, session, work_part, log_func=print):
                 session.DeleteUndoMark(mark, mark_name)
                 log_func(f"已删除 Undo Mark: {mark_name}")
             detail.append({
-                "idx": idx, "params": params, "status": "fail",
-                "model_path": "", "error_msg": error_msg
+                "idx": original_idx,  # 返回原始索引
+                "params": params, 
+                "status": "fail",
+                "model_path": "", 
+                "error_msg": error_msg
             })
-            log_func(f"样本 {idx} 处理失败")
+            log_func(f"样本 {original_idx} 处理失败")
         
-        log_func(f"---------- 样本 {idx+1}/{len(params_list)} 结束 ----------")
+        log_func(f"---------- 样本 {original_idx+1} (本地索引 {local_idx+1}/{len(params_list)}) 结束 ----------")
     
     # 汇总
     success_all = all(item['status'] == 'success' for item in detail)
@@ -431,12 +480,6 @@ def process_request(request, session, work_part, log_func=print):
         failed_indices = [d['idx'] for d in detail if d['status'] == 'fail']
         log_func(f"失败样本索引: {failed_indices}")
     
-    # 保存失败缓存
-    if new_failures:
-        log_func(f"保存 {len(new_failures)} 个新失败文件到缓存")
-        failure_cache.update(new_failures)
-        save_failure_cache(failure_cache)
-    
     return {
         "task_id": task_id,
         "global_status": "success" if success_all else "fail",
@@ -447,25 +490,19 @@ def process_request(request, session, work_part, log_func=print):
 
 
 if __name__ == "__main__":
-    # 可以从命令行参数或环境变量获取模板路径和端口
-    # 用法: python nx_service.py [template_path] [port]
-    template = TEMPLATE_PATH
-    port = 9999
-    if len(sys.argv) > 1:
-        template = sys.argv[1]
-    if len(sys.argv) > 2:
-        port = int(sys.argv[2])
-    print("程序启动")  # 注意这里不能用 print，可以用日志发送自己，或者忽略
-    log_host = None
-    log_port = None
-    if len(sys.argv) >= 4:
-        log_host = sys.argv[3]
-        if len(sys.argv) >= 5:
-            log_port = int(sys.argv[4])
-        else:
-            # 如果只给了主机没给端口，尝试使用默认端口 9998
-            log_port = 9998
-            print("warning: log port not specified, using default 9998")  # 注意这里不能用 print，可以用日志发送自己，或者忽略
+    # 从环境变量获取端口参数
+    env_port = os.environ.get("NX_PORT", "9999")
+    try:
+        port = int(env_port)
+        print(f"从环境变量读取端口: {port}")
+    except ValueError:
+        print(f"环境变量端口无效: {env_port}，使用默认端口 9999")
+        port = 9999
     
-    start_nx_server(port=port, template_path=template,
-                    log_host=log_host, log_port=log_port)
+    template = TEMPLATE_PATH
+    
+    print(f"程序启动")
+    print(f"模板部件路径: {template}")
+    print(f"监听端口: {port}")
+    
+    start_nx_server(port=port, template_path=template)

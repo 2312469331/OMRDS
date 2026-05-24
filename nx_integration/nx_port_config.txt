@@ -1,0 +1,4 @@
+# nx_integration/nx_port_config.txt
+# NX服务端口配置文件
+# 格式: PORT=端口号
+PORT=9999
