@@ -162,7 +162,7 @@ NX_PROCESS_CHECK_TIMEOUT = 2  # tasklist 检查超时（秒）
 NX_NETSTAT_TIMEOUT = 10  # netstat 查询超时（秒）
 
 # NX 服务 Socket 配置
-NX_SOCKET_CONNECT_TIMEOUT = 2  # socket 连接超时（秒）
+NX_SOCKET_CONNECT_TIMEOUT = 5  # socket 连接超时（秒）
 NX_SOCKET_BIND_TIMEOUT = 1  # socket 绑定超时（秒）
 
 # NX 服务任务队列配置
@@ -186,7 +186,7 @@ ADAPTIVE_MAX_ITER = 5          # 最大加点轮数
 # 选点策略配置
 # 可选值：
 #   'dhv'   - 超体积增量法 (dHV)
-#   'ehvi'  - 期望超体积增量法 (EHVI)，考虑预测不确定性
+#   'ehvi'  - 期望超体积增量法 (EHVI)，考n虑预测不确定性
 INFILL_STRATEGY = 'dhv'
 
 # 优化器配置
@@ -195,3 +195,11 @@ STRESS_LIMIT_MULTIPLIER = 1.1  # 应力约束上限系数，用于诊断日志�
 # ========== 日志配置 ==========
 LOG_LEVEL = "INFO"
 LOG_FILE = LOG_DIR / "main.log"
+
+# ========== 耗时记录配置 ==========
+TIMING_RECORDS_FILE = DATA_DIR / "timing_records.csv"  # 耗时记录CSV文件
+TIMING_ENABLED = True  # 是否启用耗时记录
+
+# ========== 模型缓存配置 ==========
+USE_MODEL_CACHE = True  # 是否使用模型缓存（跳过重新训练）
+MODEL_CACHE_DIR = BASE_DIR / "models"  # 模型缓存目录

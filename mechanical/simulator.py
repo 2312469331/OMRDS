@@ -4,9 +4,11 @@ import pandas as pd
 import os
 import threading
 from ansys.mechanical.core import LocalMechanicalPool,launch_mechanical
-from config import ANSYS_EXE_PATH, MECHANICAL_WORKERS, DESIGN_VARS, MATERIAL_XML_PATH, DISCOVERY_ENABLED
+from config import ANSYS_EXE_PATH, MECHANICAL_WORKERS, DESIGN_VARS, MATERIAL_XML_PATH, DISCOVERY_ENABLED, TIMING_ENABLED
 from utils.logger import setup_logger
 import time
+if TIMING_ENABLED:
+    from utils.timer import timer_manager
 logger = setup_logger("mechanical")
 from config import FAILED_CACHE_FILE, MECHANICAL_BATCH_MODE
 # ---------- 脚本模板 ----------
@@ -360,6 +362,9 @@ def run_batch_simulation(step_paths, params_list, n_workers=None, timeout=None, 
                 f"已知失败(跳过): {len(failed_steps)}，待执行: {len(new_step_paths)}")
 
     if new_step_paths:
+        if TIMING_ENABLED:
+            timer_manager.record("run_batch_simulation_start", 0, extra_info=f"total={len(step_paths)}, new={len(new_step_paths)}")
+        
         # 确保实例已初始化
         if _single_mech is None and _pool is None:
             init_pool(n_workers)
@@ -511,6 +516,10 @@ def run_batch_simulation(step_paths, params_list, n_workers=None, timeout=None, 
             logger.info("Discovery 体积计算已禁用")
         for result in final_results:
             result["volume_mm3"] = None
+
+    if TIMING_ENABLED:
+        success_count = sum(1 for r in final_results if r.get("success"))
+        timer_manager.record("run_batch_simulation_complete", 0, extra_info=f"total={len(step_paths)}, success={success_count}")
 
     return pd.DataFrame(final_results)
 

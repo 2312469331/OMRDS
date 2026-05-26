@@ -1,6 +1,8 @@
 """
 使用 pyDOE3 maximin + SciPy random-cd 两种最优LHS对比
 蒙特卡洛 / pyDOE3最优LHS / SciPy最优LHS / Sobol / Halton
+
+已适配 utils/plot_config.py 绘图配置架构
 """
 import os
 import sys
@@ -14,9 +16,12 @@ from scipy.stats.qmc import Sobol, Halton, LatinHypercube
 from pyDOE3 import lhs
 from config import DESIGN_VARS
 from scipy.stats import qmc
-# ---------- 中文字体 ----------
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei']
-plt.rcParams['axes.unicode_minus'] = False
+
+# ========== 使用绘图配置架构 ==========
+from utils.plot_config import PlotConfig, PlotPresets
+
+# 使用紧凑配置预设（适合并排显示多个小图）
+config = PlotPresets.compact()
 
 # ---------- 配置 ----------
 N_POINTS = 100
@@ -28,7 +33,8 @@ n_vars = len(design_vars)
 idx_x = design_vars.index(VAR_X)
 idx_y = design_vars.index(VAR_Y)
 
-SAVE_DIR = "./plots/sampling_comparison_5method"
+# 使用配置的保存目录（在子目录中保存）
+SAVE_DIR = os.path.join(config.save_dir, "sampling_comparison_5method")
 os.makedirs(SAVE_DIR, exist_ok=True)
 
 # ---------- 生成 5 种采样 ----------
@@ -93,48 +99,93 @@ for name in methods:
     }
     print(f"{name:20s} | 最小间距={metrics[name]['最大最小距离']:.4f} | M-M={metrics[name]['Morris-Mitchell']:.4f}")
 
-# ---------- 保存工具 ----------
-def save_single_fig(fig, basename):
-    for fmt in ['png', 'pdf']:
-        path = os.path.join(SAVE_DIR, f'{basename}.{fmt}')
-        fig.savefig(path, dpi=300, bbox_inches='tight', transparent=True)
+# ---------- 保存工具（使用配置） ----------
+def save_single_fig(fig, basename, save_dir=None, plot_config=None):
+    """使用配置保存图片"""
+    if plot_config is None:
+        plot_config = config
+    if save_dir is None:
+        save_dir = SAVE_DIR
+    
+    for fmt in plot_config.formats:
+        path = os.path.join(save_dir, f'{basename}.{fmt}')
+        if fmt in ['pdf', 'svg']:
+            fig.savefig(path, bbox_inches='tight', transparent=True)
+        else:
+            fig.savefig(path, dpi=plot_config.dpi, bbox_inches='tight', transparent=True)
     plt.close(fig)
 
 # ================= 1. 一维直方图 =================
 for name in methods:
-    fig, ax = plt.subplots(figsize=(7,5))
+    # 使用配置的尺寸（1/2页面宽度）
+    fig_width, fig_height = config.get_figure_size('1/2')
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+    
     ax.hist(samples[name][:, idx_x], bins=15, color=colors[name], edgecolor='black', alpha=0.8)
-    ax.set_title(f'{name} - {VAR_X} 分布')
-    ax.grid(alpha=0.3)
+    
+    # 应用配置的显示设置
+    display_settings = config.apply_display_settings(ax)
+    
+    if display_settings['show_title']:
+        ax.set_title(f'{name} - {VAR_X} 分布')
+    
     save_single_fig(fig, f'直方图_{name}')
 
 # ================= 2. 二维散点图 =================
 for name in methods:
-    fig, ax = plt.subplots(figsize=(7,6))
+    # 使用配置的尺寸（1/2页面宽度）
+    fig_width, fig_height = config.get_figure_size('1/2')
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+    
     X = samples[name]
     ax.scatter(X[:, idx_x], X[:, idx_y], c=colors[name], s=30, edgecolors='k', linewidth=0.3)
-    ax.set_title(f'{name} (N={N_POINTS})')
-    ax.set_xlim(bounds[idx_x]), ax.set_ylim(bounds[idx_y])
-    ax.grid(alpha=0.3)
+    
+    # 应用配置的显示设置
+    display_settings = config.apply_display_settings(ax)
+    
+    if display_settings['show_title']:
+        ax.set_title(f'{name} (N={N_POINTS})')
+    
+    ax.set_xlim(bounds[idx_x])
+    ax.set_ylim(bounds[idx_y])
+    
     save_single_fig(fig, f'散点_{name}')
 
 # ================= 3. 最大最小距离（越大越好） =================
-fig, ax = plt.subplots(figsize=(10,5))
+fig_width, fig_height = config.get_figure_size('1/2')  # 1/2页宽
+fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+
 vals = [metrics[m]['最大最小距离'] for m in methods]
 bars = ax.bar(methods, vals, color=list(colors.values()), edgecolor='black')
-ax.set_title('最大最小距离（越大→分布越均匀）')
+
+# 应用配置的显示设置
+display_settings = config.apply_display_settings(ax)
+
+if display_settings['show_title']:
+    ax.set_title('最大最小距离（越大→分布越均匀）')
+
 for b, v in zip(bars, vals):
     ax.text(b.get_x()+b.get_width()/2, v+0.002, f'{v:.3f}', ha='center')
+
 plt.xticks(rotation=10, ha='right')
 save_single_fig(fig, '指标_最大最小距离')
 
 # ================= 4. Morris-Mitchell（越小越好） =================
-fig, ax = plt.subplots(figsize=(10,5))
+fig_width, fig_height = config.get_figure_size('1/2')  # 1/2页宽
+fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+
 vals = [metrics[m]['Morris-Mitchell'] for m in methods]
 bars = ax.bar(methods, vals, color=list(colors.values()), edgecolor='black')
-ax.set_title('Morris-Mitchell（越小→分布越均匀）')
+
+# 应用配置的显示设置
+display_settings = config.apply_display_settings(ax)
+
+if display_settings['show_title']:
+    ax.set_title('Morris-Mitchell（越小→分布越均匀）')
+
 for b, v in zip(bars, vals):
     ax.text(b.get_x()+b.get_width()/2, v+0.02, f'{v:.2f}', ha='center')
+
 plt.xticks(rotation=10, ha='right')
 save_single_fig(fig, '指标_Morris_Mitchell')
 

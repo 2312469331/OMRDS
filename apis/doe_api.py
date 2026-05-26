@@ -237,7 +237,6 @@ async def simulate_pareto_csv_async(csv_path: str, export_root: str, n_workers: 
                           True: 隐藏窗口后台运行
     """
     from datetime import datetime
-    from apis.doe_api import batch_export_to_nx, run_batch_simulation
     from config import DESIGN_VARS
 
     # 1. 读取CSV

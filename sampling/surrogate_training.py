@@ -43,8 +43,8 @@ plt.rcParams.update({
     'font.size': 9.0 * FONT_SCALE,   # 全局默认字号（小五号，确保未单独指定的文字不会太大）
     'axes.unicode_minus': False,     # 正确显示负号
     # ---- 各元素字号（严格执行：只有标题可用五号 10.5 pt，其余均 ≤ 10.5 pt） ----
-    'axes.titlesize': 10.5 * FONT_SCALE,    # 子图标题（五号，最大字号）
-    'axes.labelsize': 10.5 * FONT_SCALE,     # 坐标轴标签（小五号）
+    'axes.titlesize': 8 * FONT_SCALE,    # 子图标题（五号，最大字号）
+    'axes.labelsize': 8 * FONT_SCALE,     # 坐标轴标签（小五号）
     'xtick.labelsize': 8 * FONT_SCALE,    # 横轴刻度标签（六号）
     'ytick.labelsize': 8 * FONT_SCALE,    # 纵轴刻度标签（六号）
     'legend.fontsize': 8 * FONT_SCALE,    # 图例文字（六号略小）
@@ -76,6 +76,22 @@ class SurrogateModel:
         self.dpi = dpi
         self.formats = formats
         os.makedirs(save_dir, exist_ok=True)
+        self.point_size = 5 * FONT_SCALE  # 面积
+    def _patch_missing_attributes(self):
+        """补全可能缺失的实例属性（用于兼容旧模型）"""
+        # 1. 补全 point_size（基于当前全局 FONT_SCALE）
+        if not hasattr(self, 'point_size'):
+            base_diameter = 5
+            # 注意：需要确保 FONT_SCALE 在当前模块中已定义
+            # 如果 FONT_SCALE 未定义，可设默认值 1.0
+            try:
+                scale = FONT_SCALE
+            except NameError:
+                scale = 1.0
+            self.point_size = 5 * scale
+            # 可选：记录日志
+            import logging
+            logging.getLogger(__name__).warning("为旧模型补全属性 point_size=%.2f", self.point_size)
     def fit(self, X, y, target_names=None):
             if isinstance(X, pd.DataFrame):
                 X_arr = X.values
@@ -375,7 +391,7 @@ class SurrogateModel:
             fig2, ax2 = plt.subplots(figsize=(plot2d_width, plot2d_height))
             im = ax2.contourf(g1, g2, sigma_real, cmap='hot', levels=15)
             plt.colorbar(im, ax=ax2, label='预测不确定性 (σ)')
-            ax2.scatter(X_arr[:, v1], X_arr[:, v2], c='white', edgecolors='k', s=10)
+            ax2.scatter(X_arr[:, v1], X_arr[:, v2], c='white', edgecolors='k')
             ax2.set_xlabel(var_names[v1])
             ax2.set_ylabel(var_names[v2])
             if SHOW_TITLE:
@@ -404,7 +420,7 @@ class SurrogateModel:
             # 4) 3D 响应曲面
             fig4 = plt.figure(figsize=(plot3d_width, plot3d_height))
             ax4 = fig4.add_subplot(111, projection='3d')
-            ax4.scatter(X_arr[:, v1], X_arr[:, v2], y_true, c='blue', marker='o', label='真实数据')
+            ax4.scatter(X_arr[:, v1], X_arr[:, v2], y_true, c='blue', marker='o', label='真实数据',s=self.point_size)
             surf = ax4.plot_surface(g1, g2, pred_real, cmap='viridis', alpha=0.6)
             from matplotlib.patches import Patch
             legend_elements = [Patch(facecolor='blue', label='真实数据'),

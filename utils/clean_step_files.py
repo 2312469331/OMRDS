@@ -11,6 +11,7 @@
 同时清理CSV缓存文件：
 - nx_integration/nx_failures.csv - 删除匹配的文件名记录
 - mechanical/simulation_cache.csv - 删除 step_path 包含被删除文件名的行
+- data/simulation_failed.csv - 删除匹配的记录（不删除文件）
 """
 
 import os
@@ -118,6 +119,72 @@ def clean_simulation_cache_csv(deleted_files, dry_run=False):
     
     return deleted_in_csv
 
+def clean_simulation_failed_csv(deleted_files, dry_run=False):
+    """清理 simulation_failed.csv 中记录
+    
+    删除以下记录：
+    1. step_path 中包含 iter_数字_model_数字 模式的记录
+    2. step_path 对应的文件已不存在的记录
+    
+    保留：
+    1. 包含 final_test 的记录
+    """
+    csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "simulation_failed.csv")
+    if not os.path.exists(csv_path):
+        return 0, 0
+    
+    # 匹配 iter_数字_model_数字 模式（要删除）
+    iter_model_pattern = re.compile(r'iter_\d+_model_\d+', re.IGNORECASE)
+    
+    csv_deleted_count = 0
+    remaining_rows = []
+    
+    with open(csv_path, 'r', encoding='utf-8') as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        remaining_rows.append(header)
+        
+        for row in reader:
+            if len(row) == 0:
+                continue
+            
+            # 获取 step_path
+            step_path = row[0] if len(row) > 0 else ""
+            
+            if not step_path:
+                remaining_rows.append(row)
+                continue
+            
+            # 规则1：包含 final_test 的记录保留
+            if 'final_test' in step_path.lower():
+                remaining_rows.append(row)
+                continue
+            
+            # 规则2：step_path 中匹配 iter_数字_model_数字 模式的记录删除
+            if iter_model_pattern.search(step_path):
+                csv_deleted_count += 1
+                if dry_run:
+                    print(f"[预览删除CSV记录] simulation_failed.csv: {os.path.basename(step_path)}")
+                continue
+            
+            # 规则3：step_path 对应的文件已不存在的记录删除
+            if not os.path.exists(step_path):
+                csv_deleted_count += 1
+                if dry_run:
+                    print(f"[预览删除CSV记录] simulation_failed.csv: {os.path.basename(step_path)} (文件不存在)")
+                continue
+            
+            # 规则4：其他记录保留
+            remaining_rows.append(row)
+    
+    # 更新 CSV 文件
+    if not dry_run and csv_deleted_count > 0:
+        with open(csv_path, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerows(remaining_rows)
+    
+    return 0, csv_deleted_count
+
 def clean_step_files(base_path=None, dry_run=False):
     """
     清理step_files目录中的临时文件
@@ -186,8 +253,10 @@ def clean_step_files(base_path=None, dry_run=False):
     print("\n正在同步清理CSV缓存...")
     nx_deleted = clean_nx_failures_csv(deleted_files, dry_run)
     sim_deleted = clean_simulation_cache_csv(deleted_files, dry_run)
+    failed_deleted, failed_csv_deleted = clean_simulation_failed_csv(deleted_files, dry_run)
     print(f"  nx_failures.csv 删除记录: {nx_deleted}")
     print(f"  simulation_cache.csv 删除记录: {sim_deleted}")
+    print(f"  simulation_failed.csv 删除记录: {failed_csv_deleted}")
     
     print("\n清理完成！")
 

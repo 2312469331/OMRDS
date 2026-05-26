@@ -12,10 +12,13 @@ from config import (
     NX_MAX_PORT_ATTEMPTS,
     NX_PROCESS_KILL_TIMEOUT, NX_PROCESS_CHECK_TIMEOUT, NX_NETSTAT_TIMEOUT,
     NX_SOCKET_CONNECT_TIMEOUT, NX_SOCKET_BIND_TIMEOUT,
-    NX_QUEUE_GET_TIMEOUT, NX_DEFAULT_BATCH_SIZE
+    NX_QUEUE_GET_TIMEOUT, NX_DEFAULT_BATCH_SIZE, TIMING_ENABLED
 )
 from utils.logger import setup_logger
 import time
+
+if TIMING_ENABLED:
+    from utils.timer import timer_manager, async_time_context
 
 logger = setup_logger("nx_client_async")
 
@@ -196,58 +199,78 @@ class NXServiceInstance:
             return None
     
     async def check_connection(self) -> bool:
-        """检查连接是否可用"""
+        """检查连接是否可用【纯异步 Windows 终极版】"""
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(NX_SOCKET_CONNECT_TIMEOUT)
-            sock.connect((self.host, self.port))
-            sock.close()
+            # 异步建立连接（超时按你实测的8秒设置）
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port),
+                timeout=NX_SOCKET_CONNECT_TIMEOUT
+            )
+            # 仅关闭连接，不做多余等待（Windows 兼容最优写法）
+            writer.close()
             return True
-        except:
+        except (asyncio.TimeoutError, OSError, ConnectionRefusedError):
             return False
-    
+
     async def verify_nx_service(self) -> bool:
-        """验证是否是NX服务（通过握手协议）"""
+        """验证是否是NX服务（通过握手协议）【纯异步版】"""
+        reader, writer = None, None
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(NX_SOCKET_CONNECT_TIMEOUT)
-            sock.connect((self.host, self.port))
-            
-            # 发送握手请求
+            # 异步连接
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port),
+                timeout=NX_SOCKET_CONNECT_TIMEOUT
+            )
+
+            # 异步发送握手请求
             handshake = {"type": "handshake"}
-            sock.sendall(json.dumps(handshake).encode('utf-8'))
-            sock.shutdown(socket.SHUT_WR)
-            
-            # 接收响应
+            data = json.dumps(handshake).encode('utf-8')
+            writer.write(data)
+            await writer.drain()
+
+            # 异步关闭写端（对应原 sock.shutdown(SHUT_WR)）
+            writer.write_eof()
+
+            # 异步接收响应
             response_data = b""
             while True:
-                chunk = sock.recv(8192)
+                chunk = await reader.read(8192)
                 if not chunk:
                     break
                 response_data += chunk
-            
-            sock.close()
-            
+
             # 验证响应
             response = json.loads(response_data.decode('utf-8'))
             return response.get('type') == 'handshake' and response.get('service') == 'nx_service'
-        except:
+
+        except Exception:
             return False
-    
+        finally:
+            # 安全关闭
+            if writer:
+                try:
+                    writer.close()
+                    await writer.wait_closed()
+                except:
+                    pass
+
     @staticmethod
     def is_port_available(host: str, port: int) -> bool:
-        """检查端口是否可用（未被占用）"""
+        """
+        检查端口是否可用（未被占用）
+        注：bind 操作无异步标准写法，同步极简即可，完全不影响性能
+        """
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.settimeout(NX_SOCKET_BIND_TIMEOUT)
             sock.bind((host, port))
             sock.close()
             return True
-        except:
+        except Exception:
             return False
-    
+
     def update_last_used(self):
-        """更新最后使用时间"""
+        """更新最后使用时间（无需修改，同步方法）"""
         self.last_used = time.time()
 
 class NXClientPool:
@@ -331,36 +354,46 @@ class NXClientPool:
                 await instance.stop_service()
         logger.info("临时NX服务实例已关闭")
 
-async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asyncio.Queue,worker_id) -> Dict:
-    """发送请求到NX服务实例"""
+
+async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asyncio.Queue, worker_id) -> Dict:
+    """发送请求到NX服务实例【纯异步非阻塞版】"""
     attempt = 0
     max_attempts = 3
-    
+
     while attempt < max_attempts:
         attempt += 1
-        sock = None
-        
+        reader, writer = None, None  # 异步流对象
+
         try:
             logger.info(f"[{attempt}] 连接NX服务实例 {instance.host}:{instance.port}")
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(NX_CONNECT_TIMEOUT)
-            sock.connect((instance.host, instance.port))
+            
+            # ============== 异步连接（替换同步connect） ==============
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(instance.host, instance.port),
+                    timeout=NX_CONNECT_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                raise ConnectionRefusedError("连接超时")
+            
             logger.info(f"[{attempt}] 连接成功")
-            # 2. 取任务（带超时）
+
+            # 2. 取任务（带超时，原有逻辑不变）
             try:
                 task = await asyncio.wait_for(task_queue.get(), timeout=NX_QUEUE_GET_TIMEOUT)
             except asyncio.TimeoutError:
                 logger.info(f"工作协程 {worker_id} 队列空，退出")
                 return None  # 通知外层退出
+            
             start_idx = task['start_idx']
             params_list = task['params_list']
             task_id = task['task_id']
             export_root = task['export_root']
             file_type = task.get('file_type', 'step')
-            
+
             logger.info(f"处理批次任务，起始索引: {start_idx}, 样本数: {len(params_list)}")
-            
-            # 构建请求
+
+            # 构建请求（不变）
             request = {
                 "type": "batch_doe",
                 "task_id": task_id,
@@ -370,33 +403,42 @@ async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asy
                 "start_idx": start_idx,
                 "failed_files": list(cache.get_failed_files())
             }
-    
-            sock.settimeout(NX_RECV_TIMEOUT)
-            
+
+            # ============== 异步发送数据（替换同步sendall） ==============
             logger.info(f"[{attempt}] 发送请求数据...")
             request_json = json.dumps(request, ensure_ascii=False)
             request_bytes = request_json.encode('utf-8')
-            sock.sendall(request_bytes)
+            
+            writer.write(request_bytes)
+            await writer.drain()  # 异步刷新缓冲区（必须加）
+            
             logger.info(f"[{attempt}] 请求发送成功，数据大小: {len(request_bytes)} 字节")
-            
-            sock.shutdown(socket.SHUT_WR)
+
+            # # ============== 关闭写端（替换shutdown(SHUT_WR)） ==============
+            if writer is not None:
+                writer.write_eof()
             logger.info(f"[{attempt}] 写端已关闭，等待响应...")
-            
+
+            # ============== 异步接收数据（替换同步recv，非阻塞） ==============
             response_data = b""
             while True:
-                chunk = sock.recv(8192)
+                chunk = await asyncio.wait_for(
+                    reader.read(8192),
+                    timeout=NX_RECV_TIMEOUT
+                )
                 if not chunk:
                     logger.info(f"[{attempt}] 响应接收完成，总大小: {len(response_data)} 字节")
                     break
                 response_data += chunk
-            
+
+            # 解析响应（不变）
             response = json.loads(response_data.decode('utf-8'))
-            
+
             task_id = response.get('task_id', '未知')
             status = response.get('global_status', '未知')
             code = response.get('code', '未知')
             msg = response.get('msg', '')
-            
+
             if 'detail' in response:
                 success_count = sum(1 for item in response['detail'] if item['status'] == 'success')
                 fail_count = len(response['detail']) - success_count
@@ -407,18 +449,18 @@ async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asy
                 logger.info(f"  结果: 成功 {success_count} 个, 失败 {fail_count} 个")
             else:
                 logger.info(f"[{attempt}] NX服务响应成功，任务完成")
-            
+
             instance.update_last_used()
             return response
-            #当检测到队列不为空时再启动
+
         except ConnectionRefusedError:
             logger.warning(f"[{attempt}] NX服务未启动或端口未开放")
-            
-            # 检查队列是否还有任务（未取任务时，队列为空意味着没必要重试）
+
+            # 检查队列是否还有任务
             if task_queue.empty():
                 logger.info(f"工作协程 {worker_id} 检测到任务队列为空，放弃重试")
-                break  # 退出当前协程的重试循环，最终会导致外层 worker 退出
-            
+                break
+
             if attempt == 1 and not instance.is_permanent:
                 logger.info(f"[{attempt}] 尝试启动NX服务实例...")
                 success = await instance.start_service()
@@ -431,23 +473,27 @@ async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asy
             else:
                 logger.warning(f"[{attempt}] {NX_RETRY_INTERVAL}秒后重试...")
                 await asyncio.sleep(NX_RETRY_INTERVAL)
+
         except Exception as e:
             logger.warning(f"[{attempt}] NX通信失败: {e}")
-            
-            # 同样：如果队列为空，没必要重试
+
+            # 队列为空则退出
             if task_queue.empty():
                 logger.info(f"工作协程 {worker_id} 任务队列已空，放弃重试")
                 break
-            
+
             logger.warning(f"{NX_RETRY_INTERVAL}秒后重试...")
             await asyncio.sleep(NX_RETRY_INTERVAL)
+
         finally:
-            if sock:
+            # 安全关闭异步连接
+            if writer:
                 try:
-                    sock.close()
+                    writer.close()
+                    await writer.wait_closed()
                 except:
                     pass
-    
+
     raise Exception(f"NX服务通信失败，已重试 {max_attempts} 次")
 
 async def process_batch_task(instance: NXServiceInstance, cache,task_queue: asyncio.Queue,worker_id) -> List[Dict]:
@@ -498,127 +544,128 @@ async def batch_export_to_nx_async(task_id: str, export_root: str, params_list: 
     if batch_size is None:
         batch_size = NX_DEFAULT_BATCH_SIZE
     
-    logger.info(f"开始异步批量导出，任务ID: {task_id}")
-    logger.info(f"总样本数: {len(params_list)}, 批次大小: {batch_size}, 最大工作线程: {max_workers}")
-    
-    # 初始化连接池
-    pool = NXClientPool(total_workers=max_workers)
-    await pool.initialize()
-    
-    try:
-        # 获取失败缓存
-        cache = get_failure_cache()
+    async with async_time_context("batch_export_to_nx_async", extra_info=f"task_id={task_id}, samples={len(params_list)}"):
+        logger.info(f"开始异步批量导出，任务ID: {task_id}")
+        logger.info(f"总样本数: {len(params_list)}, 批次大小: {batch_size}, 最大工作线程: {max_workers}")
         
-        # 创建任务队列
-        task_queue = asyncio.Queue()
+        # 初始化连接池
+        pool = NXClientPool(total_workers=max_workers)
+        await pool.initialize()
         
-        # 将任务分批次放入队列
-        for i in range(0, len(params_list), batch_size):
-            batch_params = params_list[i:i + batch_size]
-            task = {
-                'start_idx': i,
-                'params_list': batch_params,
-                'task_id': task_id,
-                'export_root': export_root,
-                'file_type': file_type,
-                'retry_count': 0  # 重试次数
-            }
-            await task_queue.put(task)
-        
-        total_batches = (len(params_list) + batch_size - 1) // batch_size
-        logger.info(f"任务队列已创建，共 {total_batches} 个批次")
-        
-        # 创建结果列表
-        all_details = []
-        results_lock = asyncio.Lock()
-        
-        # 用于跟踪活跃的 worker 数量
-        active_workers = max_workers
-        workers_lock = asyncio.Lock()
-        
-        # 工作协程：从队列中获取任务并处理
-        async def worker(worker_id: int):
-            """工作协程"""
-            logger.info(f"工作协程 {worker_id} 启动")
+        try:
+            # 获取失败缓存
+            cache = get_failure_cache()
             
-            while True:
-                try:
-                    # 1. 先获取可用实例（确保实例可用）
-                    instance = await pool.get_available_instance()
-                    logger.info(f"工作协程 {worker_id} 获取到实例: {instance.host}:{instance.port}")
-                    
-                    # 2. 处理任务（确保一定能执行）
-                    results = await process_batch_task(instance, cache,task_queue,worker_id)
-                    
-                    # 如果返回 None，说明队列为空，退出
-                    if results is None:
-                        logger.info(f"工作协程 {worker_id} 检测到队列为空，退出")
+            # 创建任务队列
+            task_queue = asyncio.Queue()
+            
+            # 将任务分批次放入队列
+            for i in range(0, len(params_list), batch_size):
+                batch_params = params_list[i:i + batch_size]
+                task = {
+                    'start_idx': i,
+                    'params_list': batch_params,
+                    'task_id': task_id,
+                    'export_root': export_root,
+                    'file_type': file_type,
+                    'retry_count': 0  # 重试次数
+                }
+                await task_queue.put(task)
+            
+            total_batches = (len(params_list) + batch_size - 1) // batch_size
+            logger.info(f"任务队列已创建，共 {total_batches} 个批次")
+            
+            # 创建结果列表
+            all_details = []
+            results_lock = asyncio.Lock()
+            
+            # 用于跟踪活跃的 worker 数量
+            active_workers = max_workers
+            workers_lock = asyncio.Lock()
+            
+            # 工作协程：从队列中获取任务并处理
+            async def worker(worker_id: int):
+                """工作协程"""
+                logger.info(f"工作协程 {worker_id} 启动")
+                
+                while True:
+                    try:
+                        # 1. 先获取可用实例（确保实例可用）
+                        instance = await pool.get_available_instance()
+                        logger.info(f"工作协程 {worker_id} 获取到实例: {instance.host}:{instance.port}")
+                        
+                        # 2. 处理任务（确保一定能执行）
+                        results = await process_batch_task(instance, cache,task_queue,worker_id)
+                        
+                        # 如果返回 None，说明队列为空，退出
+                        if results is None:
+                            logger.info(f"工作协程 {worker_id} 检测到队列为空，退出")
+                            break
+                        
+                        # 3. 收集结果
+                        async with results_lock:
+                            all_details.extend(results)
+                        
+                        # 4. 标记任务完成
+                        task_queue.task_done()
+                        
+                        logger.info(f"工作协程 {worker_id} 完成一个批次任务")
+                        
+                    except asyncio.CancelledError:
+                        logger.info(f"工作协程 {worker_id} 被取消，退出")
                         break
-                    
-                    # 3. 收集结果
-                    async with results_lock:
-                        all_details.extend(results)
-                    
-                    # 4. 标记任务完成
-                    task_queue.task_done()
-                    
-                    logger.info(f"工作协程 {worker_id} 完成一个批次任务")
-                    
-                except asyncio.CancelledError:
-                    logger.info(f"工作协程 {worker_id} 被取消，退出")
+                    except Exception as e:
+                        logger.error(f"工作协程 {worker_id} 处理任务失败: {e}")
+                        break
+                
+                logger.info(f"工作协程 {worker_id} 退出")
+                
+                # 减少活跃 worker 数量
+                async with workers_lock:
+                    nonlocal active_workers
+                    active_workers -= 1
+            
+            # 启动工作协程
+            workers = []
+            for i in range(max_workers):
+                worker_task = asyncio.create_task(worker(i))
+                workers.append(worker_task)
+            
+            # 等待所有任务完成或所有 worker 退出
+            while True:
+                if task_queue.empty() and active_workers == 0:
+                    logger.info("所有任务已完成，所有 worker 已退出")
                     break
-                except Exception as e:
-                    logger.error(f"工作协程 {worker_id} 处理任务失败: {e}")
-                    break
+                
+                # 等待一小段时间再检查
+                await asyncio.sleep(0.1)
             
-            logger.info(f"工作协程 {worker_id} 退出")
+            # 取消所有 worker
+            for worker_task in workers:
+                worker_task.cancel()
             
-            # 减少活跃 worker 数量
-            async with workers_lock:
-                nonlocal active_workers
-                active_workers -= 1
-        
-        # 启动工作协程
-        workers = []
-        for i in range(max_workers):
-            worker_task = asyncio.create_task(worker(i))
-            workers.append(worker_task)
-        
-        # 等待所有任务完成或所有 worker 退出
-        while True:
-            if task_queue.empty() and active_workers == 0:
-                logger.info("所有任务已完成，所有 worker 已退出")
-                break
+            # 等待所有工作协程退出
+            await asyncio.gather(*workers, return_exceptions=True)
             
-            # 等待一小段时间再检查
-            await asyncio.sleep(0.1)
+            logger.info(f"所有批次任务完成，共收集 {len(all_details)} 个结果")
+            
+            # 按原始索引排序结果
+            all_details.sort(key=lambda x: x['idx'])
+            
+            # 汇总结果
+            success_count = sum(1 for d in all_details if d['status'] == 'success')
+            fail_count = len(all_details) - success_count
+            
+            return {
+                "task_id": task_id,
+                "global_status": "success" if fail_count == 0 else "fail",
+                "code": 0 if fail_count == 0 else 2001,
+                "msg": "全部成功" if fail_count == 0 else f"部分样本导出失败 ({fail_count}/{len(params_list)})",
+                "detail": all_details
+            }
         
-        # 取消所有 worker
-        for worker_task in workers:
-            worker_task.cancel()
-        
-        # 等待所有工作协程退出
-        await asyncio.gather(*workers, return_exceptions=True)
-        
-        logger.info(f"所有批次任务完成，共收集 {len(all_details)} 个结果")
-        
-        # 按原始索引排序结果
-        all_details.sort(key=lambda x: x['idx'])
-        
-        # 汇总结果
-        success_count = sum(1 for d in all_details if d['status'] == 'success')
-        fail_count = len(all_details) - success_count
-        
-        return {
-            "task_id": task_id,
-            "global_status": "success" if fail_count == 0 else "fail",
-            "code": 0 if fail_count == 0 else 2001,
-            "msg": "全部成功" if fail_count == 0 else f"部分样本导出失败 ({fail_count}/{len(params_list)})",
-            "detail": all_details
-        }
-    
-    finally:
-        await pool.close_temporary_instances()
+        finally:
+            await pool.close_temporary_instances()
 
 def batch_export_to_nx_sync(task_id: str, export_root: str, params_list: List[Dict],
                            file_type: str = "step", batch_size: int = None, 

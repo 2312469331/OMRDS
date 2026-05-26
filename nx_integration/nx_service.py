@@ -188,10 +188,19 @@ def start_nx_server(host='localhost', port=9999, template_path=None,
     # 禁用 Redo 以节省内存（记录原先状态以便后续恢复）
     prev_redo_state = the_session.EnableRedo(False)
     log("已禁用 Redo 以节省内存")
+    
     # 创建 Socket 服务器
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # 允许端口重用
-    server.bind((host, port))
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    try:
+        server.bind((host, port))
+    except OSError as e:
+        log(f"端口绑定失败！{host}:{port}，错误：{e}")
+        print(f"错误：端口 {port} 被占用或无权限！")
+        # 绑定失败直接退出，不往下执行
+        return
+
     server.listen(5)
     log(f"NX Server listening on {host}:{port}")
     print(f"NX Server listening on {host}:{port}")
@@ -433,7 +442,7 @@ def process_request(request, session, work_part, log_func=print):
                 "idx": original_idx,  # 返回原始索引
                 "params": params, 
                 "status": "fail",
-                "model_path": "", 
+                "model_path": model_path,  # 返回预期的文件路径
                 "error_msg": error_msg
             })
             log_func(f"样本 {original_idx} 处理失败")
