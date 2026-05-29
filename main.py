@@ -762,21 +762,34 @@ def main():
                             pickle.dump(model, f)
                         logger.info(f"代理模型已保存至 {model_path}")
 
-                    # 训练集上计算拟合指标（展示模型复现能力）
+                    # # 训练集上计算拟合指标（展示模型复现能力）
+                    # preds = model.predict(X_train)
+                    # r2_mass = 1 - np.sum((y_train['mass_kg'].values - preds['mass_kg'][0])**2) / np.sum((y_train['mass_kg'].values - np.mean(y_train['mass_kg'].values))**2)
+                    # r2_deform = 1 - np.sum((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2) / np.sum((y_train['max_deform_value'].values - np.mean(y_train['max_deform_value'].values))**2)
+                    # r2_stress = 1 - np.sum((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2) / np.sum((y_train['max_stress_value'].values - np.mean(y_train['max_stress_value'].values))**2)
+                    # rmse_mass = np.sqrt(np.mean((y_train['mass_kg'].values - preds['mass_kg'][0])**2))
+                    # rmse_deform = np.sqrt(np.mean((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2))
+                    # rmse_stress = np.sqrt(np.mean((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2))
+                    # mae_mass = np.mean(np.abs(y_train['mass_kg'].values - preds['mass_kg'][0]))
+                    # mae_deform = np.mean(np.abs(y_train['max_deform_value'].values - preds['max_deform_value'][0]))
+                    # mae_stress = np.mean(np.abs(y_train['max_stress_value'].values - preds['max_stress_value'][0]))
+
+                    # logger.info(f"Training R² - mass: {r2_mass:.4f}, deformation: {r2_deform:.4f}, stress: {r2_stress:.4f}")
+                    # logger.info(f"Training RMSE - mass: {rmse_mass:.4f}, deformation: {rmse_deform:.4f}, stress: {rmse_stress:.4f}")
+                    # logger.info(f"Training MAE - mass: {mae_mass:.4f}, deformation: {mae_deform:.4f}, stress: {mae_stress:.4f}")
+                                        # ====== 拟合指标 ======
                     preds = model.predict(X_train)
                     r2_mass = 1 - np.sum((y_train['mass_kg'].values - preds['mass_kg'][0])**2) / np.sum((y_train['mass_kg'].values - np.mean(y_train['mass_kg'].values))**2)
                     r2_deform = 1 - np.sum((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2) / np.sum((y_train['max_deform_value'].values - np.mean(y_train['max_deform_value'].values))**2)
                     r2_stress = 1 - np.sum((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2) / np.sum((y_train['max_stress_value'].values - np.mean(y_train['max_stress_value'].values))**2)
-                    rmse_mass = np.sqrt(np.mean((y_train['mass_kg'].values - preds['mass_kg'][0])**2))
-                    rmse_deform = np.sqrt(np.mean((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2))
-                    rmse_stress = np.sqrt(np.mean((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2))
-                    mae_mass = np.mean(np.abs(y_train['mass_kg'].values - preds['mass_kg'][0]))
-                    mae_deform = np.mean(np.abs(y_train['max_deform_value'].values - preds['max_deform_value'][0]))
-                    mae_stress = np.mean(np.abs(y_train['max_stress_value'].values - preds['max_stress_value'][0]))
 
-                    logger.info(f"Training R² - mass: {r2_mass:.4f}, deformation: {r2_deform:.4f}, stress: {r2_stress:.4f}")
-                    logger.info(f"Training RMSE - mass: {rmse_mass:.4f}, deformation: {rmse_deform:.4f}, stress: {rmse_stress:.4f}")
-                    logger.info(f"Training MAE - mass: {mae_mass:.4f}, deformation: {mae_deform:.4f}, stress: {mae_stress:.4f}")
+                    logger.info(f"Training R²  - mass: {r2_mass:.4f}, deformation: {r2_deform:.4f}, stress: {r2_stress:.4f}")
+                    logger.info(f"CV      R²  - mass: {model.cv_r2_['mass_kg']:.4f}, deformation: {model.cv_r2_['max_deform_value']:.4f}, stress: {model.cv_r2_['max_stress_value']:.4f}")
+                    gap_mass   = r2_mass   - model.cv_r2_['mass_kg']
+                    gap_deform = r2_deform - model.cv_r2_['max_deform_value']
+                    gap_stress = r2_stress - model.cv_r2_['max_stress_value']
+                    logger.info(f"过拟合差距  - mass: {gap_mass:.4f}, deformation: {gap_deform:.4f}, stress: {gap_stress:.4f}  (越大越严重)")
+
                     # 生成诊断图时用全数据模型
                     model.plot_diagnostics(X_train, y_train, iteration=iteration)
                     model.plot_sensitivity_and_main_effects(X_train, y_train, top_k=3, iteration=iteration)
@@ -936,21 +949,34 @@ def main():
                     record = {
                         'iteration': iteration,
                         'num_new_points': len(new_results),
+                        # ---- 最优/均值 ----
                         'best_mass_kg': all_results['mass_kg'].min(),
                         'best_deform_m': all_results['max_deform_value'].min(),
+                        'best_stress_Pa': all_results['max_stress_value'].min(),
                         'avg_mass_kg': all_results['mass_kg'].mean(),
                         'avg_deform_m': all_results['max_deform_value'].mean(),
+                        'avg_stress_Pa': all_results['max_stress_value'].mean(),
+                        # ---- Pareto / HV ----
                         'pareto_size': pareto_size,
                         'hv': current_hv if 'current_hv' in locals() else None,
+                        # ---- 训练集 R² ----
                         'r2_mass': r2_mass,
                         'r2_deform': r2_deform,
-                        'rmse_mass': rmse_mass,
-                        'rmse_deform': rmse_deform,
-                        'mae_mass': mae_mass,
-                        'mae_deform': mae_deform,
+                        'r2_stress': r2_stress,
+                        # ---- CV R² ----
+                        'cv_r2_mass': model.cv_r2_['mass_kg'],
+                        'cv_r2_deform': model.cv_r2_['max_deform_value'],
+                        'cv_r2_stress': model.cv_r2_['max_stress_value'],
+                        # ---- 过拟合差距 ----
+                        'overfit_gap_mass': gap_mass,
+                        'overfit_gap_deform': gap_deform,
+                        'overfit_gap_stress': gap_stress,
+                        # ---- 新增点信息 ----
                         'new_mass_min': new_results['mass_kg'].min() if len(new_results) > 0 else None,
                         'new_deform_min': new_results['max_deform_value'].min() if len(new_results) > 0 else None,
+                        'new_stress_min': new_results['max_stress_value'].min() if len(new_results) > 0 else None,
                     }
+
                     history_records.append(record)
 
                     # 每轮保存历史记录

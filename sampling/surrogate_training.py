@@ -56,18 +56,19 @@ plt.rcParams.update({
 })
 
 from sklearn.gaussian_process import GaussianProcessRegressor
-from sklearn.gaussian_process.kernels import ConstantKernel as C, RBF
+from sklearn.gaussian_process.kernels import ConstantKernel as C, RBF, Matern, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import cross_val_score
 from sklearn.metrics import mean_squared_error, mean_absolute_error
+from sklearn.ensemble import RandomForestRegressor # ★ 新增：引入随机森林
 from mpl_toolkits.mplot3d import Axes3D
 from utils.logger import setup_logger
 import time
 logger = setup_logger("surrogate_training")
+
 class SurrogateModel:
     def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg')):
         self.scaler_X = StandardScaler()
-        # 为每个目标创建独立的 scaler，避免不同的目标相互污染
         self.scaler_y_dict = {}
         self.models = {}
         self.target_names = None
@@ -76,62 +77,107 @@ class SurrogateModel:
         self.dpi = dpi
         self.formats = formats
         os.makedirs(save_dir, exist_ok=True)
-        self.point_size = 5 * FONT_SCALE  # 面积
+        self.point_size = 5 * FONT_SCALE  
+
     def _patch_missing_attributes(self):
-        """补全可能缺失的实例属性（用于兼容旧模型）"""
-        # 1. 补全 point_size（基于当前全局 FONT_SCALE）
         if not hasattr(self, 'point_size'):
-            base_diameter = 5
-            # 注意：需要确保 FONT_SCALE 在当前模块中已定义
-            # 如果 FONT_SCALE 未定义，可设默认值 1.0
             try:
                 scale = FONT_SCALE
             except NameError:
                 scale = 1.0
             self.point_size = 5 * scale
-            # 可选：记录日志
             import logging
             logging.getLogger(__name__).warning("为旧模型补全属性 point_size=%.2f", self.point_size)
+
     def fit(self, X, y, target_names=None):
             if isinstance(X, pd.DataFrame):
                 X_arr = X.values
-                self.feature_names = list(X.columns)   # ★ 加这行
+                self.feature_names = list(X.columns)   
             else:
                 X_arr = X
-                self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]  # ★ 加这行
+                self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]  
+
             if target_names is not None:
                 self.target_names = target_names
+
             X_scaled = self.scaler_X.fit_transform(X_arr)
             n_dim = X_scaled.shape[1]
+
             for i, name in enumerate(self.target_names):
                 y_i = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
                 scaler_y = StandardScaler()
                 scaler_y.fit(y_i.reshape(-1, 1))
                 self.scaler_y_dict[name] = scaler_y
                 y_scaled = scaler_y.transform(y_i.reshape(-1, 1)).ravel()
-                from sklearn.gaussian_process.kernels import Matern, WhiteKernel
-                kernel = C(1.0, (1e-4, 1e4)) \
-                * Matern(
-                        length_scale=np.ones(n_dim),
-                        length_scale_bounds=(1e-3, 1e5),
-                        nu=2.5
-                    )
+
+                # ================= RF 基线探路 =================
+                logger.info(f"  [{name}] 正在运行 RF 基线测试...")
+                rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+                rf_scores = cross_val_score(rf, X_scaled, y_scaled, cv=5, scoring='r2')
+                logger.info(f"  [{name}] 🌲 RF基线 R² = {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
+                if rf_scores.mean() < 0.1:
+                    logger.warning(f"  [{name}] ⚠️ 警告：RF基线R²极低！数据可能存在严重噪音或12维输入与该输出无关，请重点检查数据！")
+                # ========================================================
+
+                # ★★★ 核心改动：分目标定义 kernel 和 alpha ★★★
                 if name == 'max_stress_value':
-                    alpha_val = 0.05
-                elif name == 'max_deform_value':
-                    alpha_val = 0.01
+                    # 最正宗：Matérn(信号) + WhiteKernel(噪声)，让模型自己学噪声大小
+                    kernel = C(1.0, (1e-4, 1e4)) \
+                        * Matern(
+                                length_scale=np.ones(n_dim),
+                                length_scale_bounds=[(1e-2, 1e3)] * n_dim,
+                                nu=2.5
+                            ) \
+                        + WhiteKernel(
+                                noise_level=0.1,
+                                noise_level_bounds=(1e-5, 1e1)
+                            )
+                    alpha_val = 1e-10   # WhiteKernel 接管噪声，alpha 只保数值稳定
+                    logger.info(f"  [{name}] 使用 WhiteKernel 显式建模噪声")
                 else:
-                    alpha_val = 0.005
+                    # 其他目标保持原样
+                    kernel = C(1.0, (1e-4, 1e4)) \
+                        * Matern(
+                                length_scale=np.ones(n_dim),
+                                length_scale_bounds=[(1e-2, 1e3)] * n_dim,
+                                nu=2.5
+                            )
+                    if name == 'max_deform_value':
+                        alpha_val = 0.01
+                    else:
+                        alpha_val = 0.005
+                # ★★★ 改动结束 ★★★
+
                 gp = GaussianProcessRegressor(
                     kernel=kernel,
                     alpha=alpha_val,
                     n_restarts_optimizer=20,
                     random_state=42
                 )
+                
+                start_time = time.time()
                 gp.fit(X_scaled, y_scaled)
+                fit_time = time.time() - start_time
+                
                 self.models[name] = gp
+                
+                logger.info(f"  [{name}] GP训练耗时: {fit_time:.2f}秒")
                 logger.info(f"  [{name}] 最优核参数: {gp.kernel_}")
                 logger.info(f"  [{name}] 对数边际似然: {gp.log_marginal_likelihood_value_:.4f}")
+                
+                # ★★★ ARD 撞墙诊断（用类方法，兼容 WhiteKernel）★★★
+                final_lengths = self._extract_length_scale(gp.kernel_)
+                if isinstance(final_lengths, np.ndarray):
+                    hit_bound = any(final_lengths >= 990)
+                    if hit_bound:
+                        logger.warning(f"  [{name}] ⚠️ 警告：ARD有维度的 length_scale 撞到了上限(1e3)！考虑进一步放大上限或剔除该维度。")
+
+
+                 # ★★★ 报告 WhiteKernel 学到的噪声水平 ★★★
+                noise = self._extract_noise_level(gp.kernel_)
+                if noise is not None:
+                    logger.info(f"  [{name}] 📊 WhiteKernel学到的噪声标准差(标准化空间): {np.sqrt(noise):.4f}")
+            self.cv_r2_ = {} 
             self._cross_validate(X_arr, y, cv=5)
     def predict(self, X):
         if isinstance(X, pd.DataFrame):
@@ -142,13 +188,11 @@ class SurrogateModel:
         results = {}
         for name, gp in self.models.items():
             y_pred_scaled, sigma_scaled = gp.predict(X_scaled, return_std=True)
-            # 反归一化预测值
             y_pred = self.scaler_y_dict[name].inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
-            # ★ 关键：反归一化标准差！对于 StandardScaler，sigma_real = sigma_scaled * scale_
             sigma = sigma_scaled * self.scaler_y_dict[name].scale_[0] 
-            
             results[name] = (y_pred, sigma)
         return results
+
     def _cross_validate(self, X_arr, y, cv=5):
         """正确的交叉验证：每折内部独立 fit scaler"""
         from sklearn.model_selection import KFold
@@ -165,7 +209,6 @@ class SurrogateModel:
                 X_tr, X_te = X_arr[train_idx], X_arr[test_idx]
                 y_tr, y_te = y_i[train_idx], y_i[test_idx]
                 
-                # ★ 每折内部独立 fit scaler！
                 scaler_x_cv = StandardScaler()
                 scaler_y_cv = StandardScaler()
                 
@@ -173,16 +216,12 @@ class SurrogateModel:
                 X_te_s = scaler_x_cv.transform(X_te)
                 y_tr_s = scaler_y_cv.fit_transform(y_tr.reshape(-1, 1)).ravel()
                 
-                # ★ 克隆模型重新训练
                 gp_cv = clone(self.models[name])
                 gp_cv.fit(X_tr_s, y_tr_s)
                 
-                # 预测
                 y_pred_s = gp_cv.predict(X_te_s)
-                # ★ 反归一化到真实物理量级
                 y_pred_real = scaler_y_cv.inverse_transform(y_pred_s.reshape(-1, 1)).ravel()
                 
-                # 计算指标（在真实物理空间）
                 ss_res = np.sum((y_te - y_pred_real) ** 2)
                 ss_tot = np.sum((y_te - np.mean(y_te)) ** 2)
                 r2 = 1 - ss_res / (ss_tot + 1e-10)
@@ -192,9 +231,36 @@ class SurrogateModel:
                 r2_list.append(r2)
                 rmse_list.append(rmse)
                 mae_list.append(mae)
-            
-                logger.info(f"[CV] {name}: R²={np.mean(r2_list):.4f}±{np.std(r2_list):.4f}, "
-                     f"RMSE={np.mean(rmse_list):.2f}, MAE={np.mean(mae_list):.2f}")
+            # ★ 新增：保存CV结果供外部读取
+            mean_r2 = np.mean(r2_list)
+            self.cv_r2_[name] = mean_r2
+            logger.info(f"[CV] {name}: R²={np.mean(r2_list):.4f}±{np.std(r2_list):.4f}, "
+                 f"RMSE={np.mean(rmse_list):.2f}, MAE={np.mean(mae_list):.2f}")
+    def _extract_length_scale(self, kernel_obj):
+        """递归提取 Matern 核的 length_scale，不管核怎么嵌套"""
+        params = kernel_obj.get_params()
+        if 'length_scale' in params and isinstance(params['length_scale'], np.ndarray):
+            return params['length_scale']
+        for key, val in sorted(params.items()):
+            if hasattr(val, 'get_params') and key != 'kernel':
+                result = self._extract_length_scale(val)
+                if result is not None:
+                    return result
+        return None
+
+    def _extract_noise_level(self, kernel_obj):
+        """递归提取 WhiteKernel 的 noise_level，没有则返回 None"""
+        from sklearn.gaussian_process.kernels import WhiteKernel as _WK
+        if isinstance(kernel_obj, _WK):
+            return kernel_obj.noise_level
+        params = kernel_obj.get_params()
+        for key, val in sorted(params.items()):
+            if hasattr(val, 'get_params') and key != 'kernel':
+                result = self._extract_noise_level(val)
+                if result is not None:
+                    return result
+        return None
+
     # ===================== 诊断图 =====================
     def plot_diagnostics(self, X, y, iteration=None):
         if isinstance(X, pd.DataFrame):
@@ -268,7 +334,10 @@ class SurrogateModel:
 
         importance = {}
         for i, name in enumerate(self.target_names):
-            lengths = self.models[name].kernel_.get_params()['k2__length_scale']
+            lengths = self._extract_length_scale(self.models[name].kernel_)
+            if lengths is None:
+                logger.warning(f"  [{name}] 未能提取 length_scale，跳过敏感性分析")
+                continue
             if np.isscalar(lengths):
                 lengths = np.full(n_vars, lengths)
             imp = 1.0 / (lengths + 1e-12)
@@ -349,7 +418,10 @@ class SurrogateModel:
         plot3d_height = plot3d_width / (10/7)
 
         for i, name in enumerate(self.target_names):
-            lengths = self.models[name].kernel_.get_params()['k2__length_scale']
+            lengths = self._extract_length_scale(self.models[name].kernel_)
+            if lengths is None:
+                logger.warning(f"  [{name}] 未能提取 length_scale，跳过2D可视化")
+                continue
             if np.isscalar(lengths):
                 lengths = np.full(n_vars, lengths)
             imp = 1.0 / (lengths + 1e-12)

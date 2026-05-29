@@ -34,6 +34,7 @@ class NXServiceInstance:
         self.is_permanent = is_permanent  # 是否为常驻实例
         self.last_used = 0
         self.current_task = None
+        self.is_busy = False  # 是否正在被使用
     
     async def start_service(self) -> bool:
         """启动NX服务实例"""
@@ -338,13 +339,29 @@ class NXClientPool:
         logger.info(f"NX服务实例池初始化完成，实例列表: {self.instances}")
     
     async def get_available_instance(self) -> NXServiceInstance:
-        """获取可用的NX服务实例（LRU策略）"""
+        """获取可用的NX服务实例（LRU策略，确保不获取正在使用中的实例）"""
         async with self._lock:
+            # 筛选条件：运行中 AND 未被使用
+            available_instances = [
+                inst for inst in self.instances 
+                if inst.is_running and not inst.is_busy
+            ]
+            
+            if not available_instances:
+                # 没有可用实例，抛出异常
+                raise RuntimeError(f"所有 {len(self.instances)} 个实例都在使用中")
+            
             # 按最后使用时间排序，选择最久未使用的实例
-            sorted_instances = sorted(self.instances, key=lambda x: x.last_used)
+            sorted_instances = sorted(available_instances, key=lambda x: x.last_used)
             instance = sorted_instances[0]
+            instance.is_busy = True  # 标记为使用中
             instance.update_last_used()
             return instance
+    
+    async def release_instance(self, instance: NXServiceInstance):
+        """释放实例，标记为空闲"""
+        async with self._lock:
+            instance.is_busy = False
     
     async def close_temporary_instances(self):
         """关闭临时NX服务实例（保留常驻实例）"""
@@ -589,6 +606,7 @@ async def batch_export_to_nx_async(task_id: str, export_root: str, params_list: 
                 logger.info(f"工作协程 {worker_id} 启动")
                 
                 while True:
+                    instance = None
                     try:
                         # 1. 先获取可用实例（确保实例可用）
                         instance = await pool.get_available_instance()
@@ -617,6 +635,11 @@ async def batch_export_to_nx_async(task_id: str, export_root: str, params_list: 
                     except Exception as e:
                         logger.error(f"工作协程 {worker_id} 处理任务失败: {e}")
                         break
+                    finally:
+                        # 5. 释放实例（无论成功还是失败都要释放）
+                        if instance:
+                            await pool.release_instance(instance)
+                            logger.info(f"工作协程 {worker_id} 释放实例: {instance.host}:{instance.port}")
                 
                 logger.info(f"工作协程 {worker_id} 退出")
                 

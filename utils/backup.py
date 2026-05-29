@@ -13,6 +13,7 @@ BACKUP_DIR = os.path.join(os.getcwd(), "backups")
 ITEMS_TO_BACKUP = [
     "data",                 # data目录（完整备份）
     "pareto_csv",           # pareto_csv目录
+    "pareto_plots_large",   # pareto_plots_large目录
     "pareto_plots",         # pareto_plots目录
     "plots",                # plots目录
     "logs",                 # logs目录

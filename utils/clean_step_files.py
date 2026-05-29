@@ -9,7 +9,7 @@
 - 保留文件名中包含 'final_test' 的文件
 
 同时清理CSV缓存文件：
-- nx_integration/nx_failures.csv - 删除匹配的文件名记录
+- data/nx_failures.csv - 删除匹配的文件名记录
 - mechanical/simulation_cache.csv - 删除 step_path 包含被删除文件名的行
 - data/simulation_failed.csv - 删除匹配的记录（不删除文件）
 """
@@ -26,7 +26,7 @@ def clean_nx_failures_csv(deleted_files, dry_run=False):
     1. 清理 deleted_files 列表中已删除的文件对应的记录
     2. 直接清理文件名中匹配 iter_数字_model_数字 模式的记录（即使文件已不存在）
     """
-    csv_path = os.path.join(os.path.dirname(__file__), "..", "nx_integration", "nx_failures.csv")
+    csv_path = os.path.join(os.path.dirname(__file__), "..", "data", "nx_failures.csv")
     if not os.path.exists(csv_path):
         return 0
     

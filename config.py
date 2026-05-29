@@ -201,5 +201,5 @@ TIMING_RECORDS_FILE = DATA_DIR / "timing_records.csv"  # 耗时记录CSV文件
 TIMING_ENABLED = True  # 是否启用耗时记录
 
 # ========== 模型缓存配置 ==========
-USE_MODEL_CACHE = True  # 是否使用模型缓存（跳过重新训练）
+USE_MODEL_CACHE = False  # 是否使用模型缓存（跳过重新训练）
 MODEL_CACHE_DIR = BASE_DIR / "models"  # 模型缓存目录
