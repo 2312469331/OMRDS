@@ -577,7 +577,7 @@ class SurrogateModel:
         importance = {}
         
         for name in self.target_names:
-            # 优先使用降维前的原始重要性
+            # 优先使用降维前的原始长度尺度
             if name in self._pre_reduction_importance:
                 lengths = self._pre_reduction_importance[name]
             else:
@@ -586,13 +586,24 @@ class SurrogateModel:
             
             if lengths is not None:
                 if np.isscalar(lengths):
-                    imp = np.ones(n_vars) / (lengths + 1e-12)
+                    # 使用原始长度尺度（不取倒数）
+                    # 长度尺度越小 → 特征越重要
+                    # 长度尺度越大 → 特征越不重要
+                    imp = np.ones(n_vars) * lengths
                 else:
-                    imp = 1.0 / (lengths + 1e-12)
+                    imp = lengths.copy()
             else:
                 imp = np.ones(n_vars)
             
-            importance[name] = imp / imp.sum()
+            # 每行独立归一化（让每个目标变量的重要性能独立对比）
+            imp_min = imp.min()
+            imp_max = imp.max()
+            # 正确逻辑：反转归一化
+            # 小的 lengthscale（敏感、重要）→ 值接近1 → 绿色
+            # 大的 lengthscale（不敏感、不重要）→ 值接近0 → 红色
+            normalized_imp = (imp - imp_min) / (imp_max - imp_min + 1e-12)
+            
+            importance[name] = normalized_imp
 
         # 绘制热力图
         import seaborn as sns
@@ -600,22 +611,39 @@ class SurrogateModel:
         var_names = self.feature_names
         importance_matrix = np.array([importance[name] for name in self.target_names])
         
-        # 图尺寸
-        width, height = _plot_config.get_figure_size('1', aspect_ratio=1.2)
-        fig, ax = plt.subplots(figsize=(width, height))
+        # 获取绘图配置（_plot_config 已经是 PlotConfig 对象）
+        fig_width, fig_height = _plot_config.get_figure_size('1', aspect_ratio=1.5)
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
         
-        # 绘制热力图
-        sns.heatmap(importance_matrix, 
-                    annot=True, fmt='.4f', 
-                    cmap='RdYlGn_r',  # 红色=重要，绿色=不重要
+        # 重要性已经每行独立归一化了，直接使用
+        normalized_matrix = importance_matrix
+        
+        # 设置格式
+        fmt = '.2f'
+        
+        # 绘制热力图（强制标注文字为黑色）
+        sns.heatmap(normalized_matrix, 
+                    annot=True, 
+                    fmt=fmt,
+                    cmap='RdYlGn_r',  # 红色=重要（应保留），绿色=不重要（应去除）
                     ax=ax,
                     xticklabels=var_names,
                     yticklabels=self.target_names,
-                    vmin=0, vmax=1)
+                    vmin=0, vmax=1,  # 颜色范围固定为 0-1
+                    annot_kws={'color': 'black'})  # 强制标注文字为黑色
         
-        ax.set_xlabel('输入维度')
-        ax.set_ylabel('输出目标')
-        ax.set_title('ARD Feature Importance Heatmap (Normalized per target)')
+        # x轴标签旋转90度（垂直显示），避免重叠
+        ax.set_xticklabels(ax.get_xticklabels(), rotation=90, ha='center')
+        ax.set_yticklabels(ax.get_yticklabels(), rotation=0 )
+        
+        # 使用 apply_display_settings 设置显示属性（热力图不需要网格）
+        display_settings = _plot_config.apply_display_settings(ax, show_grid=False)
+        
+        if display_settings['show_axis_labels']:
+            ax.set_xlabel('输入维度')
+            ax.set_ylabel('输出目标')
+        if display_settings['show_title']:
+            ax.set_title('ARD Feature Importance Heatmap')
         
         plt.tight_layout()
         suffix = f"_iter{iteration}" if iteration is not None else ""

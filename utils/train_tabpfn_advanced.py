@@ -116,11 +116,43 @@ def train_tabpfn_advanced(X_train, y_train, X_test, y_test, target_vars,
         else:
             # Lv 1: 基础模式（优先使用本地模型）
             if model_path and USE_LOCAL_TABPFN:
-                if os.path.exists(model_path):
-                    model = TabPFNRegressor(model_path=model_path, n_estimators=n_estimators)
-                    print(f"✅ 使用本地模型: {model_path}")
+                # 转换为绝对路径
+                abs_model_path = os.path.abspath(model_path)
+                if os.path.exists(abs_model_path):
+                    # 如果是目录，自动查找回归模型
+                    if os.path.isdir(abs_model_path):
+                        # 查找回归模型文件
+                        regressor_files = [f for f in os.listdir(abs_model_path) 
+                                          if f.startswith('tabpfn-v3-regressor') and f.endswith('.ckpt')]
+                        if regressor_files:
+                            # 优先选择 default 模型
+                            default_file = next((f for f in regressor_files if 'default' in f), regressor_files[0])
+                            model_file_path = os.path.join(abs_model_path, default_file)
+                            try:
+                                model = TabPFNRegressor(model_path=model_file_path, n_estimators=n_estimators)
+                                print(f"✅ 使用本地模型: {model_file_path}")
+                            except Exception as e:
+                                print(f"⚠️ 加载本地模型失败: {str(e)[:100]}")
+                                print("   降级到预定义模型...")
+                                model = TabPFNRegressor(model_path=model_version, n_estimators=n_estimators)
+                                print(f"✅ 使用基础 TabPFN，模型版本: {model_version}")
+                        else:
+                            print(f"⚠️ 目录中未找到回归模型文件: {abs_model_path}")
+                            print("   降级到预定义模型...")
+                            model = TabPFNRegressor(model_path=model_version, n_estimators=n_estimators)
+                            print(f"✅ 使用基础 TabPFN，模型版本: {model_version}")
+                    else:
+                        # 是文件路径
+                        try:
+                            model = TabPFNRegressor(model_path=abs_model_path, n_estimators=n_estimators)
+                            print(f"✅ 使用本地模型: {abs_model_path}")
+                        except Exception as e:
+                            print(f"⚠️ 加载本地模型失败: {str(e)[:100]}")
+                            print("   降级到预定义模型...")
+                            model = TabPFNRegressor(model_path=model_version, n_estimators=n_estimators)
+                            print(f"✅ 使用基础 TabPFN，模型版本: {model_version}")
                 else:
-                    print(f"⚠️ 本地模型路径不存在: {model_path}")
+                    print(f"⚠️ 本地模型路径不存在: {abs_model_path}")
                     print("   请先运行下载脚本: python utils/download_tabpfn_cli.py")
                     print("   降级到预定义模型...")
                     model = TabPFNRegressor(model_path=model_version, n_estimators=n_estimators)

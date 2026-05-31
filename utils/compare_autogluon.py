@@ -51,8 +51,96 @@ except ImportError:
 # 添加项目路径（从 utils 目录上溯到 src 目录）
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-def load_data():
-    """加载训练和测试数据"""
+# ========================================
+# 全局配置变量（可根据需要修改）
+# ========================================
+
+# --- 数据配置 ---
+TARGET_VARS = ['mass_kg', 'max_deform_value', 'max_stress_value']  # 目标变量列表
+DATA_SPLIT_RATIO = 0.2  # 测试集比例
+RANDOM_SEED = 42  # 随机种子
+
+# --- 训练配置 ---
+DEFAULT_AUTOGLUON_CONFIG = 'toy'  # 默认 AutoGluon 配置
+TABPFN_MODE = 'basic'  # TabPFN 模式: 'basic', 'autotabpfn', 'thinking'
+TABPFN_N_ESTIMATORS = 16  # TabPFN 集成模型数量
+TABPFN_MODEL_PATH = './tabpfn_3_weights'  # 本地模型路径
+
+# --- 绘图配置 ---
+PLOT_WIDTH_RATIO = '1/2'  # 图表宽度比例
+PLOT_DPI = 300  # 图表分辨率
+PLOT_FORMATS = ('png', 'pdf')  # 保存格式
+SHOW_PLOTS = False  # 是否显示图表
+
+# --- 输出配置 ---
+OUTPUT_DIR = './output'  # 输出目录
+SAVE_RESULTS = True  # 是否保存结果
+VERBOSE = True  # 是否输出详细信息
+# AutoGluon 配置映射
+AUTOGLUON_CONFIGS = {
+    'default': {
+        'name': '默认配置',
+        'presets': 'medium_quality',
+        'time_limit': 120,
+        'num_bag_folds': 10,
+        'num_stack_levels': 0,
+        'description': '包含 GBM、CAT、XGB、RF、XT、KNN、NN_TORCH 等，平衡精度与资源'
+    },
+    'zeroshot': {
+        'name': '零样本配置',
+        'presets': 'best_quality',
+        'time_limit': 300,
+        'num_bag_folds': 10,
+        'num_stack_levels': 1,
+        'description': '从 TabRepo 学习得到的 ~100 个模型组合，精度高'
+    },
+    'zeroshot_2025_tabfm': {
+        'name': '2025 TabFM 配置',
+        'presets': 'extreme_quality',
+        'time_limit': 600,
+        'num_bag_folds': 5,
+        'num_stack_levels': 2,
+        'description': '基于 TabArena 的尖端模型组合，包含 TabPFNv2、Mitra 等 22 个模型，需 GPU'
+    },
+    'light': {
+        'name': '轻量配置',
+        'presets': 'good_quality',
+        'time_limit': 60,
+        'num_bag_folds': 5,
+        'num_stack_levels': 0,
+        'description': '更小、更快的模型（精度下降）'
+    },
+    'very_light': {
+        'name': '极轻量配置',
+        'presets': 'good_quality',
+        'time_limit': 30,
+        'num_bag_folds': 3,
+        'num_stack_levels': 0,
+        'description': '极小模型（磁盘占用减少 10 倍以上），适用于原型快速测试'
+    },
+    'toy': {
+        'name': '玩具配置',
+        'presets': None,
+        'time_limit': 15,
+        'num_bag_folds': 0,  # 必须是 0 或 >=2
+        'num_stack_levels': 0,
+        'description': '超小模型，仅用于功能验证，极快测试'
+    },
+    'multimodal': {
+        'name': '多模态配置',
+        'presets': 'multimodal',
+        'time_limit': 600,
+        'num_bag_folds': 5,
+        'num_stack_levels': 1,
+        'description': '多模态模型（文本+表格），需 GPU'
+    }
+}
+def load_data(data_file="results_doe.csv"):
+    """加载训练和测试数据
+    
+    Args:
+        data_file: 数据文件名，默认使用 results_doe.csv
+    """
     from config import DATA_DIR
     
     # 设计变量
@@ -63,11 +151,22 @@ def load_data():
         "底面厚度", "拔模角度", "背面厚度"
     ]
     
-    # 目标变量
-    target_vars = ['mass_kg', 'max_deform_value', 'max_stress_value']
+    # 目标变量（原始英文列名，用于读取CSV）
+    target_vars_original = ['mass_kg', 'max_deform_value', 'max_stress_value']
     
-    # 加载主结果数据（作为训练集）
-    result_csv = DATA_DIR / "results.csv"
+    # 目标变量名称映射（英文 -> 中文）
+    target_var_mapping = {
+        'mass_kg': '质量',
+        'max_deform_value': '最大变形值',
+        'max_stress_value': '最大应力值'
+    }
+    
+    # 加载数据（优先使用指定的数据集）
+    result_csv = DATA_DIR / data_file
+    if not result_csv.exists():
+        print(f"警告：找不到数据文件 {result_csv}，尝试使用默认文件")
+        result_csv = DATA_DIR / "results.csv"
+    
     if not result_csv.exists():
         print(f"错误：找不到数据文件 {result_csv}")
         return None, None
@@ -89,15 +188,19 @@ def load_data():
     # 确保所有变量都存在
     available_train_vars = train_df.columns.tolist()
     design_vars = [v for v in design_vars if v in available_train_vars]
-    target_vars = [v for v in target_vars if v in available_train_vars]
+    target_vars = [v for v in target_vars_original if v in available_train_vars]
     
     X_train = train_df[design_vars]
     y_train = train_df[target_vars]
+    # 将目标变量列名翻译为中文
+    y_train.columns = [target_var_mapping.get(col, col) for col in y_train.columns]
     
     if use_external_test:
         # 使用独立测试集
         X_test = test_df[design_vars]
         y_test = test_df[target_vars]
+        # 将目标变量列名翻译为中文
+        y_test.columns = [target_var_mapping.get(col, col) for col in y_test.columns]
     else:
         # 从训练数据中划分
         from sklearn.model_selection import train_test_split
@@ -105,13 +208,16 @@ def load_data():
             X_train, y_train, test_size=0.2, random_state=42
         )
     
+    # 将 target_vars 转换为中文名称返回
+    target_vars_chinese = [target_var_mapping.get(v, v) for v in target_vars]
+    
     print(f"数据加载完成：")
     print(f"  训练集：{len(X_train)}")
     print(f"  测试集：{len(X_test)} ({'独立测试集' if use_external_test else '划分'})")
     print(f"  设计变量：{design_vars}")
-    print(f"  目标变量：{target_vars}")
+    print(f"  目标变量：{target_vars_chinese}")
     
-    return X_train, X_test, y_train, y_test, design_vars, target_vars
+    return X_train, X_test, y_train, y_test, design_vars, target_vars_chinese
 
 def train_kriging(X_train, y_train, design_vars, target_vars):
     """训练 Kriging 代理模型"""
@@ -122,6 +228,9 @@ def train_kriging(X_train, y_train, design_vars, target_vars):
     
     model = SurrogateModel(save_dir="./plots/autogluon_compare")
     model.fit(X_train, y_train, target_names=target_vars)
+    
+    # 生成 ARD 特征重要性热力图
+    model.plot_ard_importance_heatmap()
     
     train_time = time.time() - start_time
     print(f"Kriging 模型训练完成，耗时: {train_time:.2f}秒")
@@ -182,13 +291,35 @@ def train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars):
 
     return predictors, train_times, leaderboards
 
-def train_autogluon(X_train, y_train, X_test, y_test, target_vars):
-    """训练 AutoGluon 模型，返回 predictors, 训练时间, leaderboards, 集成权重, 特征重要性"""
+
+
+
+def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='default'):
+    """训练 AutoGluon 模型，返回 predictors, 训练时间, leaderboards, 集成权重, 特征重要性
+    
+    Args:
+        config: 配置选项
+            - 'default': 默认配置（medium_quality）
+            - 'zeroshot': 零样本配置（best_quality）
+            - 'zeroshot_2025_tabfm': 尖端模型配置（extreme_quality）
+            - 'light': 轻量配置（good_quality）
+            - 'very_light': 极轻量配置
+            - 'toy': 玩具配置，仅用于测试
+            - 'multimodal': 多模态配置（需 GPU）
+    """
     if not AUTOGLUON_AVAILABLE:
         print("跳过 AutoGluon 训练（未安装）")
         return None, None, None, None, None
 
-    print("\n=== 开始训练 AutoGluon 模型 ===")
+    # 获取配置
+    if config not in AUTOGLUON_CONFIGS:
+        print(f"⚠️ 未知配置: {config}，使用默认配置")
+        config = 'default'
+    
+    cfg = AUTOGLUON_CONFIGS[config]
+    print(f"\n=== 开始训练 AutoGluon 模型 [{cfg['name']}] ===")
+    print(f"   描述: {cfg['description']}")
+
     predictors = {}
     train_times = {}
     leaderboards = {}
@@ -201,18 +332,29 @@ def train_autogluon(X_train, y_train, X_test, y_test, target_vars):
 
         train_data = pd.concat([X_train, y_train[[target]]], axis=1)
 
+        # 根据配置构建 fit 参数
+        fit_params = {
+            'train_data': train_data,
+            'time_limit': cfg['time_limit'],
+            'num_bag_folds': cfg['num_bag_folds'],
+            'num_stack_levels': cfg['num_stack_levels']
+        }
+        
+        if cfg['presets']:
+            fit_params['presets'] = cfg['presets']
+        else:
+            # toy 配置不使用 presets，使用自定义模型列表
+            fit_params['hyperparameters'] = {
+                'GBM': {'n_estimators': 10, 'max_depth': 5},
+                'RF': {'n_estimators': 10, 'max_depth': 5}
+            }
+
         predictor = TabularPredictor(
             label=target,
             eval_metric='root_mean_squared_error',
             path=f'./autogluon_models/{target}',
             verbosity=0
-        ).fit(
-            train_data,
-            presets='medium_quality',  # 小样本下使用中等质量预设，减少过拟合
-            time_limit=120,  # 小样本训练很快，120秒足够
-            num_bag_folds=10,  # 增加折数以减小验证方差
-            num_stack_levels=0  # 禁用堆叠，仅使用bagging防过拟合
-        )
+        ).fit(**fit_params)
 
         train_times[target] = time.time() - start_time
         predictors[target] = predictor
@@ -502,95 +644,157 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
     if config.show_grid:
         ax.grid(True, alpha=0.3, linestyle='--')
     
-    ax.set_ylim(0.8, 1.0)
+    # 自动调整 y 轴范围（根据实际数据范围）
+    all_values = np.concatenate([kriging_r2, autogluon_r2])
+    if has_tabpfn:
+        all_values = np.concatenate([all_values, tabpfn_r2])
     
-    # 在柱子上显示数值
+    min_val = np.min(all_values)
+    max_val = np.max(all_values)
+    
+    # 计算合适的 y 轴范围（留出足够的边距）
+    range_val = max_val - min_val
+    
+    # 底部余量：至少 0.05，或范围的 10%（取较大者）
+    bottom_margin = max(0.05, range_val * 0.1)
+    y_min = max(0, min_val - bottom_margin)
+    
+    # 顶部余量：至少 0.08（给标签留出空间），或范围的 15%（取较大者）
+    top_margin = max(0.08, range_val * 0.15)
+    y_max = min(1.05, max_val + top_margin)  # 允许略微超过 1.0 以显示标签
+    
+    # 如果范围太小，强制最小范围
+    if y_max - y_min < 0.15:
+        y_min = max(0, y_max - 0.15)
+    
+    ax.set_ylim(y_min, y_max)
+    
+    # 在柱子上显示数值（与坐标轴精度一致，两位小数）
     for bars in all_bars:
         for bar in bars:
             height = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.3f}', ha='center', va='bottom', fontsize=8)
+            ax.text(bar.get_x() + bar.get_width()/2., height + (y_max - y_min) * 0.01,
+                    f'{height:.2f}', ha='center', va='bottom', fontsize=7)
     
     plt.tight_layout()
     config.save_figure(fig, 'model_comparison_r2')
     print(f"\nR² 对比图已保存至 {config.save_dir}/model_comparison_r2.*")
     plt.close()
     
-    # === RMSE 对比图（独立文件）===
-    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
-    
-    kriging_rmse = comparison_df['Kriging RMSE'].astype(float)
-    autogluon_rmse = comparison_df['AutoGluon RMSE'].astype(float)
-    
-    if has_tabpfn:
-        tabpfn_rmse = comparison_df['TabPFN RMSE'].astype(float)
-        bars1 = ax.bar(x - width, kriging_rmse, width, label='Kriging', 
-                       color='#1f77b4', edgecolor='white', linewidth=0.5)
-        bars2 = ax.bar(x, autogluon_rmse, width, label='AutoGluon', 
-                       color='#ff7f0e', edgecolor='white', linewidth=0.5)
-        bars3 = ax.bar(x + width, tabpfn_rmse, width, label='TabPFN', 
-                       color='#2ca02c', edgecolor='white', linewidth=0.5)
-        all_bars = [bars1, bars2, bars3]
-    else:
-        bars1 = ax.bar(x - width/2, kriging_rmse, width, label='Kriging', 
-                       color='#1f77b4', edgecolor='white', linewidth=0.5)
-        bars2 = ax.bar(x + width/2, autogluon_rmse, width, label='AutoGluon', 
-                       color='#ff7f0e', edgecolor='white', linewidth=0.5)
-        all_bars = [bars1, bars2]
-    
-    if config.show_axis_labels:
-        ax.set_ylabel('RMSE')
-    if config.show_title:
-        ax.set_title('模型 RMSE 对比')
-    if config.show_tick_labels:
-        ax.set_xticks(x)
-        ax.set_xticklabels(targets, rotation=45, ha='right')
-    if config.show_legend:
-        ax.legend()
-    if config.show_grid:
-        ax.grid(True, alpha=0.3, linestyle='--')
-    
-    # 在柱子上显示数值
-    for bars in all_bars:
+    # === RMSE 对比图（每个目标变量单独一张图）===
+    for i, target in enumerate(targets):
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+        
+        # 获取当前目标的 RMSE 值
+        kriging_val = comparison_df.loc[i, 'Kriging RMSE']
+        autogluon_val = comparison_df.loc[i, 'AutoGluon RMSE']
+        
+        # 准备数据
+        model_names = ['Kriging', 'AutoGluon']
+        rmse_values = [float(kriging_val), float(autogluon_val)]
+        colors = ['#1f77b4', '#ff7f0e']
+        
+        if has_tabpfn:
+            tabpfn_val = comparison_df.loc[i, 'TabPFN RMSE']
+            model_names.append('TabPFN')
+            rmse_values.append(float(tabpfn_val))
+            colors.append('#2ca02c')
+        
+        # 绘制柱状图
+        bar_positions = np.arange(len(model_names))
+        bar_width = 0.4 if len(model_names) == 2 else 0.3
+        bars = ax.bar(bar_positions, rmse_values, width=bar_width, 
+                      color=colors, edgecolor='white', linewidth=0.5)
+        
+        if config.show_axis_labels:
+            ax.set_ylabel('RMSE')
+        if config.show_title:
+            ax.set_title(f'{target} - RMSE 对比')
+        if config.show_tick_labels:
+            ax.set_xticks(bar_positions)
+            ax.set_xticklabels(model_names)
+        if config.show_grid:
+            ax.grid(True, alpha=0.3, linestyle='--')
+        
+        # 自动调整 y 轴范围
+        max_val = max(rmse_values)
+        ax.set_ylim(0, max_val * 1.15)
+        
+        # 先绘制图表，让 matplotlib 自动计算坐标轴
+        plt.tight_layout()
+        
+        # 获取坐标轴的科学计数法系数（必须在绘制后获取）
+        scale = 1.0
+        formatter = ax.yaxis.get_major_formatter()
+        if hasattr(formatter, 'get_offset'):
+            offset = formatter.get_offset()
+            if offset:
+                try:
+                    scale = float(offset)
+                except:
+                    pass
+        
+        # 根据坐标轴的科学计数法显示柱子数值
         for bar in bars:
             height = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.4f}', ha='center', va='bottom', fontsize=8)
+            # 使用坐标轴的缩放系数
+            display_val = height / scale
+            ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
+                    f'{display_val:.2f}', ha='center', va='bottom', fontsize=7)
+        
+        plt.tight_layout()
+        config.save_figure(fig, f'model_comparison_rmse_{target}')
+        print(f"RMSE 对比图已保存至 {config.save_dir}/model_comparison_rmse_{target}.*")
+        plt.close()
     
-    plt.tight_layout()
-    config.save_figure(fig, 'model_comparison_rmse')
-    print(f"RMSE 对比图已保存至 {config.save_dir}/model_comparison_rmse.*")
-    plt.close()
+    # === 训练时间对比图（每个目标变量单独一张图）===
+    for target in targets:
+        fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+        
+        # 准备训练时间数据（使用短标签）
+        model_names = ['Kriging', 'AutoGluon']
+        times = [kriging_time, autogluon_times.get(target, 0)]
+        colors = ['#1f77b4', '#ff7f0e']
+        
+        if tabpfn_times:
+            model_names.append('TabPFN')
+            times.append(tabpfn_times.get(target, 0))
+            colors.append('#2ca02c')
+        
+        # 绘制柱状图
+        bar_positions = np.arange(len(model_names))
+        bar_width = 0.4 if len(model_names) == 2 else 0.3
+        bars = ax.bar(bar_positions, times, width=bar_width, 
+                      color=colors, edgecolor='white', linewidth=0.5)
+        
+        if config.show_axis_labels:
+            ax.set_ylabel('训练时间 (秒)')
+        if config.show_title:
+            ax.set_title(f'{target} - 训练时间对比')
+        if config.show_tick_labels:
+            ax.set_xticks(bar_positions)
+            ax.set_xticklabels(model_names)
+        if config.show_grid:
+            ax.grid(True, alpha=0.3, linestyle='--')
+        
+        # 自动调整 y 轴范围
+        max_val = max(times) if times else 1
+        ax.set_ylim(0, max_val * 1.15)
+        
+        # 在柱子上显示数值
+        for bar in bars:
+            height = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
+                    f'{height:.1f}', ha='center', va='bottom', fontsize=7)
+        
+        plt.tight_layout()
+        config.save_figure(fig, f'training_time_comparison_{target}')
+        print(f"训练时间对比图已保存至 {config.save_dir}/training_time_comparison_{target}.*")
+        plt.close()
     
-    # === 训练时间对比图 ===
-    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
-    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
-    
-    # 准备训练时间数据
-    model_names = ['Kriging'] + [f'AutoGluon\n{t}' for t in autogluon_times.keys()]
-    times = [kriging_time] + list(autogluon_times.values())
-    colors = ['#1f77b4'] + ['#ff7f0e'] * len(autogluon_times)
-    
-    # 添加 TabPFN 训练时间（如果有）
-    if tabpfn_times:
-        model_names += [f'TabPFN\n{t}' for t in tabpfn_times.keys()]
-        times += list(tabpfn_times.values())
-        colors += ['#2ca02c'] * len(tabpfn_times)
-    
-    time_data = pd.DataFrame({
-        '模型': model_names,
-        '训练时间(秒)': times
-    })
-    
-    bars = ax.bar(time_data['模型'], time_data['训练时间(秒)'], 
-                  color=colors, edgecolor='white', linewidth=0.5)
-    
-    if config.show_axis_labels:
-        ax.set_ylabel('训练时间 (秒)')
-    if config.show_title:
-        ax.set_title('训练时间对比')
-    if config.show_grid:
-        ax.grid(True, alpha=0.3, linestyle='--')
+    # 跳过原来的合并图
+    return
     
     # 在柱子上显示数值
     for bar in bars:
@@ -729,35 +933,33 @@ def main():
         return
     X_train, X_test, y_train, y_test, design_vars, target_vars = data
     
-    # # 2. 训练 Kriging 模型
-    # kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
+    # 2. 训练 Kriging 模型
+    kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
     
-    # # 3. 训练 AutoGluon 模型（传统模型）
-    # autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
-    #     train_autogluon(X_train, y_train, X_test, y_test, target_vars)
-    # if autogluon_predictors is None:
-    #     return
+    # 3. 训练 AutoGluon 模型（传统模型）
+    autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
+        train_autogluon(X_train, y_train, X_test, y_test, target_vars, config=DEFAULT_AUTOGLUON_CONFIG)
+    if autogluon_predictors is None:
+        return
     
-    # 4. 训练 TabPFN 模型（使用本地下载的模型）
+    # 4. 训练 TabPFN 模型（使用全局配置）
     try:
         from train_tabpfn_advanced import train_tabpfn_advanced
-        # 使用本地模型（已下载到 tabpfn_3_weights）
-        local_model_path = "./tabpfn_3_weights"
         tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
             train_tabpfn_advanced(X_train, y_train, X_test, y_test, target_vars,
-                                 mode='basic', n_estimators=16,
-                                 model_path=local_model_path)
-        print(f"✅ 使用本地 TabPFN 模型: {local_model_path}")
+                                 mode=TABPFN_MODE, n_estimators=TABPFN_N_ESTIMATORS,
+                                 model_path=TABPFN_MODEL_PATH)
+        print(f"✅ TabPFN 训练完成 (模式: {TABPFN_MODE}, 模型路径: {TABPFN_MODEL_PATH})")
     except ImportError:
         # 降级到原有的基础训练函数
         tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
             train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars)
     
-    # # 5. 评估 Kriging 模型
-    # kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
+    # 5. 评估 Kriging 模型
+    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
     
-    # # 6. 评估 AutoGluon 模型
-    # autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
+    # 6. 评估 AutoGluon 模型
+    autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
     
     # 7. 评估 TabPFN 模型（如果可用）
     if tabpfn_predictors is not None:
@@ -765,18 +967,18 @@ def main():
     else:
         tabpfn_results = None
     
-    # # 8. 对比结果（包含三个模型）
-    # compare_results(
-    #     kriging_results, autogluon_results, kriging_time, autogluon_times,
-    #     leaderboards, ensemble_weights, feature_importances,
-    #     tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
-    # )
-    # # 9. 残差图和预测vs真实图
-    # plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
-    # # 10. 保存 AutoGluon 模型排行榜
-    # for target, leaderboard in leaderboards.items():
-    #     leaderboard.to_csv(f'./data/autogluon_leaderboard_{target}.csv', index=False)
-    # print("\nAutoGluon 模型排行榜已保存至 ./data/")
+    # 8. 对比结果（包含三个模型）
+    compare_results(
+        kriging_results, autogluon_results, kriging_time, autogluon_times,
+        leaderboards, ensemble_weights, feature_importances,
+        tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
+    )
+    # 9. 残差图和预测vs真实图
+    plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
+    # 10. 保存 AutoGluon 模型排行榜
+    for target, leaderboard in leaderboards.items():
+        leaderboard.to_csv(f'./data/autogluon_leaderboard_{target}.csv', index=False)
+    print("\nAutoGluon 模型排行榜已保存至 ./data/")
 
 if __name__ == "__main__":
     main()

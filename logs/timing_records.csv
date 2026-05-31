@@ -1121,3 +1121,5 @@ timestamp,function_name,elapsed_time,iteration,extra_info
 2026-05-31 09:03:30.373475,batch_export_to_nx_async,148.0661,,"task_id=doe_20260518_215333, samples=100"
 2026-05-31 09:03:30.400003,run_batch_simulation_complete,0.0000,,"total=99, success=99"
 2026-05-31 09:03:30.795455,run_doe_batch,151.0037,,samples=100
+2026-05-31 18:15:17.324148,run_doe_batch,5.5325,,samples=100
+2026-05-31 18:15:19.280495,main_function,7.9916,,
