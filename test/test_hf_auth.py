@@ -36,7 +36,7 @@ except Exception as e:
 # 测试 3: 尝试访问 gated 模型（如 Prior-Labs/tabpfn_2_5）
 print("\n🚀 测试访问 gated 模型...")
 api = HfApi()
-model_id = "Prior-Labs/tabpfn_2_5"
+model_id = "Prior-Labs/tabpfn_3"
 
 try:
     # 检查是否有权限访问

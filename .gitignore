@@ -9,6 +9,8 @@ __pycache__/
 logs/*.log
 # 数据文件
 data/step_files/
+tabpfn_3_weights/
+TabPFNModels/
 data/*.csv
 autogluon_models/
 *.stp

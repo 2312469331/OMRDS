@@ -729,24 +729,35 @@ def main():
         return
     X_train, X_test, y_train, y_test, design_vars, target_vars = data
     
-    # 2. 训练 Kriging 模型
-    kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
+    # # 2. 训练 Kriging 模型
+    # kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
     
-    # 3. 训练 AutoGluon 模型（传统模型）
-    autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
-        train_autogluon(X_train, y_train, X_test, y_test, target_vars)
-    if autogluon_predictors is None:
-        return
+    # # 3. 训练 AutoGluon 模型（传统模型）
+    # autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
+    #     train_autogluon(X_train, y_train, X_test, y_test, target_vars)
+    # if autogluon_predictors is None:
+    #     return
     
-    # 4. 训练 AutoGluon + TabPFN 模型（小样本专用）
-    tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
-        train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars)
+    # 4. 训练 TabPFN 模型（使用本地下载的模型）
+    try:
+        from train_tabpfn_advanced import train_tabpfn_advanced
+        # 使用本地模型（已下载到 tabpfn_3_weights）
+        local_model_path = "./tabpfn_3_weights"
+        tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
+            train_tabpfn_advanced(X_train, y_train, X_test, y_test, target_vars,
+                                 mode='basic', n_estimators=16,
+                                 model_path=local_model_path)
+        print(f"✅ 使用本地 TabPFN 模型: {local_model_path}")
+    except ImportError:
+        # 降级到原有的基础训练函数
+        tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
+            train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars)
     
-    # 5. 评估 Kriging 模型
-    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
+    # # 5. 评估 Kriging 模型
+    # kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
     
-    # 6. 评估 AutoGluon 模型
-    autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
+    # # 6. 评估 AutoGluon 模型
+    # autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
     
     # 7. 评估 TabPFN 模型（如果可用）
     if tabpfn_predictors is not None:
@@ -754,18 +765,18 @@ def main():
     else:
         tabpfn_results = None
     
-    # 8. 对比结果（包含三个模型）
-    compare_results(
-        kriging_results, autogluon_results, kriging_time, autogluon_times,
-        leaderboards, ensemble_weights, feature_importances,
-        tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
-    )
-    # 9. 残差图和预测vs真实图
-    plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
-    # 10. 保存 AutoGluon 模型排行榜
-    for target, leaderboard in leaderboards.items():
-        leaderboard.to_csv(f'./data/autogluon_leaderboard_{target}.csv', index=False)
-    print("\nAutoGluon 模型排行榜已保存至 ./data/")
+    # # 8. 对比结果（包含三个模型）
+    # compare_results(
+    #     kriging_results, autogluon_results, kriging_time, autogluon_times,
+    #     leaderboards, ensemble_weights, feature_importances,
+    #     tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
+    # )
+    # # 9. 残差图和预测vs真实图
+    # plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
+    # # 10. 保存 AutoGluon 模型排行榜
+    # for target, leaderboard in leaderboards.items():
+    #     leaderboard.to_csv(f'./data/autogluon_leaderboard_{target}.csv', index=False)
+    # print("\nAutoGluon 模型排行榜已保存至 ./data/")
 
 if __name__ == "__main__":
     main()
