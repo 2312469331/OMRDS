@@ -5,69 +5,38 @@ import numpy as np
 import pandas as pd
 import os
 from config import DESIGN_VARS
+
+# matplotlib 后端必须在任何 pyplot 导入前设置
 import matplotlib
-matplotlib.use('Agg')               # 必须在 import pyplot 之前！
+matplotlib.use('Agg')
+# 统一从 plot_config 导入字体/尺寸/开关等绘图配置（自动配置 rcParams）
+from utils.plot_config import PlotConfig
+
+# 绘图配置实例
+_plot_config = PlotConfig()
 import matplotlib.pyplot as plt
-# ========================= 全局缩放与路径 =========================
-FONT_SCALE = 1.0                     # 全局字体缩放系数，1.0 为五号字基准
-DEFAULT_SAVE_DIR = "./plots"         # 图片默认保存路径
-# ========================= 排版相关 =========================
-WORD_PAGE_WIDTH_CM = 14.66           # A4 有效内容宽度（厘米）
-INCH_TO_CM = 2.54                    # 厘米转英寸的换算系数
-# 图片宽度占页面宽度的比例选项
-WIDTH_RATIOS = {
-    '1': 1.0,      # 全宽
-    '1/2': 0.5,    # 半宽
-    '1/3': 0.333,  # 三分之一宽
-    '1/4': 0.25    # 四分之一宽
-}
-DEFAULT_WIDTH_RATIO = '1/2'          # 默认图片宽度比例
-DEFAULT_ASPECT_RATIO = 1             # 默认图片宽高比（宽 / 高）
-# ========================= 科学计数法 =========================
-SCI_LIMITS = (-2, 2)                 # 刻度数值超出 10⁻² ~ 10² 时使用科学计数法
-# ========================= 显示开关 =========================
-SHOW_TITLE = False                   # 是否显示图标题
-SHOW_AXIS_LABELS = True              # 是否显示坐标轴标签
-SHOW_LEGEND = True                   # 是否显示图例
-SHOW_GRID = True                     # 是否显示网格
-SHOW_TICK_LABELS = True              # 是否显示刻度标签
-# ========================= Matplotlib 全局配置 =========================
-plt.rcParams.update({
-    # ---- 字体 ----
-    'font.family': 'sans-serif',
-    'font.sans-serif': ['SimHei', 'Microsoft YaHei', 'DejaVu Sans'],  # 黑体（若需宋体，请改用 serif 系列）
-    # 3. 强制使用普通连字符（避免 U+2212 警告）
-    'axes.unicode_minus': False,
-    # 4. 数学字体集使用 dejavusans，与主字体风格一致
-    'mathtext.fontset': 'dejavusans',
-    'font.size': 9.0 * FONT_SCALE,   # 全局默认字号（小五号，确保未单独指定的文字不会太大）
-    'axes.unicode_minus': False,     # 正确显示负号
-    # ---- 各元素字号（严格执行：只有标题可用五号 10.5 pt，其余均 ≤ 10.5 pt） ----
-    'axes.titlesize': 8 * FONT_SCALE,    # 子图标题（五号，最大字号）
-    'axes.labelsize': 8 * FONT_SCALE,     # 坐标轴标签（小五号）
-    'xtick.labelsize': 8 * FONT_SCALE,    # 横轴刻度标签（六号）
-    'ytick.labelsize': 8 * FONT_SCALE,    # 纵轴刻度标签（六号）
-    'legend.fontsize': 8 * FONT_SCALE,    # 图例文字（六号略小）
-    'figure.titlesize': 10.5 * FONT_SCALE,  # 整张图的标题（五号，最大字号）
-    'lines.markersize': 2 * FONT_SCALE,    # 点的大小（六号）
-    # ---- 刻度格式 ----
-    'axes.formatter.use_mathtext': False,   # 不使用数学文本格式
-    'axes.formatter.limits': SCI_LIMITS,    # 科学计数法阈值
-})
 
 from sklearn.gaussian_process import GaussianProcessRegressor
-from sklearn.gaussian_process.kernels import ConstantKernel as C, RBF, Matern, WhiteKernel
+from sklearn.gaussian_process.kernels import ConstantKernel as C, Matern, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import cross_val_score
-from sklearn.metrics import mean_squared_error, mean_absolute_error
-from sklearn.ensemble import RandomForestRegressor # ★ 新增：引入随机森林
-from mpl_toolkits.mplot3d import Axes3D
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.exceptions import ConvergenceWarning
 from utils.logger import setup_logger
 import time
+import warnings
 logger = setup_logger("surrogate_training")
 
+
+# ★★★ 关键常量 ★★★
+LS_LOWER = 1.0           # length_scale 下限（原来1e-2太小，导致过拟合）
+LS_UPPER = 1e5           # length_scale 上限
+GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
+# LS_WALL_THRESHOLD 删掉，不再需要
+
 class SurrogateModel:
-    def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg')):
+    def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
+                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=2.0):
         self.scaler_X = StandardScaler()
         self.scaler_y_dict = {}
         self.models = {}
@@ -77,167 +46,443 @@ class SurrogateModel:
         self.dpi = dpi
         self.formats = formats
         os.makedirs(save_dir, exist_ok=True)
-        self.point_size = 5 * FONT_SCALE  
+        self.point_size = _plot_config.get_scatter_size()  # 从配置实例获取
+        self.active_dims_ = {}
+        self.alpha_dict_ = {}
+        self._pre_reduction_importance = {}  # 降维前的原始维度重要性
+        self.gap_min_ratio = gap_min_ratio
+        self.lml_tol = lml_tol
 
     def _patch_missing_attributes(self):
         if not hasattr(self, 'point_size'):
             try:
-                scale = FONT_SCALE
+                scale = _plot_config.get_scatter_size() / 5  # 反向计算缩放系数
             except NameError:
                 scale = 1.0
             self.point_size = 5 * scale
-            import logging
-            logging.getLogger(__name__).warning("为旧模型补全属性 point_size=%.2f", self.point_size)
+            logger.warning("为旧模型补全属性 point_size=%.2f", self.point_size)
+        if not hasattr(self, 'active_dims_'):
+            # 优先从已保存模型的核中推断维度
+            n_dim = None
+            if self.models:
+                for m in self.models.values():
+                    ls = self._extract_length_scale(m.kernel_)
+                    if isinstance(ls, np.ndarray):
+                        n_dim = len(ls)
+                        break
+            if n_dim is None and self.feature_names:
+                n_dim = len(self.feature_names)
+            if n_dim is None:
+                n_dim = len(self.target_names) if self.target_names else 1
+                logger.warning("无法推断原始维度，使用目标数 %d 作为默认值", n_dim)
+            self.active_dims_ = {name: list(range(n_dim)) for name in self.target_names}
+            logger.warning("为旧模型补全属性 active_dims_，推断维度=%d", n_dim)
 
-    def fit(self, X, y, target_names=None):
-            if isinstance(X, pd.DataFrame):
-                X_arr = X.values
-                self.feature_names = list(X.columns)   
-            else:
-                X_arr = X
-                self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]  
 
-            if target_names is not None:
-                self.target_names = target_names
 
-            X_scaled = self.scaler_X.fit_transform(X_arr)
-            n_dim = X_scaled.shape[1]
+    def _find_irrelevant_dims(self, length_scales):
+        """
+        动态ARD降维：对数间隔双模态检测
 
-            for i, name in enumerate(self.target_names):
-                y_i = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
-                scaler_y = StandardScaler()
-                scaler_y.fit(y_i.reshape(-1, 1))
-                self.scaler_y_dict[name] = scaler_y
-                y_scaled = scaler_y.transform(y_i.reshape(-1, 1)).ravel()
+        原理：无关维度的ls和有关维度在对数空间形成双峰分布，
+              中间存在 ≥ self.gap_min_ratio 倍的间隔。取几何中点作为阈值。
 
-                # ================= RF 基线探路 =================
-                logger.info(f"  [{name}] 正在运行 RF 基线测试...")
-                rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
-                rf_scores = cross_val_score(rf, X_scaled, y_scaled, cv=5, scoring='r2')
-                logger.info(f"  [{name}] 🌲 RF基线 R² = {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
-                if rf_scores.mean() < 0.1:
-                    logger.warning(f"  [{name}] ⚠️ 警告：RF基线R²极低！数据可能存在严重噪音或12维输入与该输出无关，请重点检查数据！")
-                # ========================================================
+        返回: 应剔除的维度索引列表（按ls从大到小排序）
+        """
+        ls = np.array(length_scales, dtype=float)
+        n = len(ls)
 
-                # ★★★ 核心改动：分目标定义 kernel 和 alpha ★★★
-                if name == 'max_stress_value':
-                    # 最正宗：Matérn(信号) + WhiteKernel(噪声)，让模型自己学噪声大小
-                    kernel = C(1.0, (1e-4, 1e4)) \
-                        * Matern(
-                                length_scale=np.ones(n_dim),
-                                length_scale_bounds=[(1e-2, 1e3)] * n_dim,
-                                nu=2.5
-                            ) \
-                        + WhiteKernel(
-                                noise_level=0.1,
-                                noise_level_bounds=(1e-5, 1e1)
-                            )
-                    alpha_val = 1e-10   # WhiteKernel 接管噪声，alpha 只保数值稳定
-                    logger.info(f"  [{name}] 使用 WhiteKernel 显式建模噪声")
-                else:
-                    # 其他目标保持原样
-                    kernel = C(1.0, (1e-4, 1e4)) \
-                        * Matern(
-                                length_scale=np.ones(n_dim),
-                                length_scale_bounds=[(1e-2, 1e3)] * n_dim,
-                                nu=2.5
-                            )
-                    if name == 'max_deform_value':
-                        alpha_val = 0.01
-                    else:
-                        alpha_val = 0.005
-                # ★★★ 改动结束 ★★★
+        # n<=2 时最多只有一个间隔，无法可靠区分双峰，直接跳过
+        if n < 3:
+            return []
 
-                gp = GaussianProcessRegressor(
-                    kernel=kernel,
+        order = np.argsort(ls)
+        ls_sorted = ls[order]
+        log_gaps = np.diff(np.log(ls_sorted))
+
+        if len(log_gaps) == 0:
+            return []
+
+        max_gap_idx = int(np.argmax(log_gaps))
+        gap_ratio = ls_sorted[max_gap_idx + 1] / ls_sorted[max_gap_idx]
+
+        if gap_ratio >= self.gap_min_ratio:
+            threshold = np.sqrt(ls_sorted[max_gap_idx] * ls_sorted[max_gap_idx + 1])
+            irrelevant = sorted(
+                [i for i in range(n) if ls[i] >= threshold],
+                key=lambda i: -ls[i]
+            )
+            return irrelevant
+
+        return []
+
+    # ===================== 小工具方法 =====================
+
+    @staticmethod
+    def _to_array(X):
+        """统一将 DataFrame 转为 ndarray，消除多处重复的 isinstance 判断。"""
+        return X.values if isinstance(X, pd.DataFrame) else X
+
+    @staticmethod
+    def _get_y_column(y, i):
+        """统一提取 y 的第 i 列，兼容 DataFrame 和 ndarray。"""
+        return y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
+
+    @staticmethod
+    def _build_kernel(length_scale, noise_level=0.1):
+        """构造统一的 C * Matern + WhiteKernel 内核。"""
+        ls = np.asarray(length_scale, dtype=float)
+        n = len(ls)
+        return C(1.0, (1e-4, 1e4)) * Matern(
+            length_scale=ls,
+            length_scale_bounds=[(LS_LOWER, LS_UPPER)] * n,
+            nu=2.5
+        ) + WhiteKernel(
+            noise_level=noise_level,
+            noise_level_bounds=(1e-5, 1e1)
+        )
+
+    def _ard_reduce(self, name, X_scaled, y_scaled, n_dim, initial_ls, initial_model, initial_lml, alpha_val):
+        """动态ARD降维：迭代剔除无关维度，含"全部踢"→"逐个踢"回退策略。"""
+        current_active = list(range(n_dim))
+        current_ls = initial_ls.copy()
+        current_model = initial_model
+        current_lml = initial_lml
+        round_num = 0
+        stopped_reason = ""
+
+        while True:
+            current_irrelevant = self._find_irrelevant_dims(current_ls)
+            # 映射：_find_irrelevant_dims 返回的是 current_ls 内位置索引
+            current_irrelevant = [current_active[i] for i in current_irrelevant]
+
+            if len(current_irrelevant) == 0:
+                stopped_reason = "无无关维度"
+                break
+
+            if len(current_active) - len(current_irrelevant) < 2:
+                stopped_reason = "降维将低于2维"
+                break
+
+            round_num += 1
+            removed_this_round = current_irrelevant
+            # 构建快速查找字典：原始维度 → length_scale
+            active_to_ls = dict(zip(current_active, current_ls))
+
+            # ★★★ 策略：先试全部剔除 ★★★
+            keep = [d for d in current_active if d not in set(removed_this_round)]
+            X_active = X_scaled[:, keep]
+            keep_ls = [active_to_ls[d] for d in keep]
+
+            new_kernel = self._build_kernel(
+                length_scale=keep_ls,
+                noise_level=self._extract_noise_level(current_model.kernel_) or 0.1
+            )
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", ConvergenceWarning)
+                gp_new = GaussianProcessRegressor(
+                    kernel=new_kernel,
                     alpha=alpha_val,
                     n_restarts_optimizer=20,
                     random_state=42
                 )
-                
-                start_time = time.time()
-                gp.fit(X_scaled, y_scaled)
-                fit_time = time.time() - start_time
-                
-                self.models[name] = gp
-                
-                logger.info(f"  [{name}] GP训练耗时: {fit_time:.2f}秒")
-                logger.info(f"  [{name}] 最优核参数: {gp.kernel_}")
-                logger.info(f"  [{name}] 对数边际似然: {gp.log_marginal_likelihood_value_:.4f}")
-                
-                # ★★★ ARD 撞墙诊断（用类方法，兼容 WhiteKernel）★★★
-                final_lengths = self._extract_length_scale(gp.kernel_)
-                if isinstance(final_lengths, np.ndarray):
-                    hit_bound = any(final_lengths >= 990)
-                    if hit_bound:
-                        logger.warning(f"  [{name}] ⚠️ 警告：ARD有维度的 length_scale 撞到了上限(1e3)！考虑进一步放大上限或剔除该维度。")
+                gp_new.fit(X_active, y_scaled)
 
+            new_lml = gp_new.log_marginal_likelihood_value_
 
-                 # ★★★ 报告 WhiteKernel 学到的噪声水平 ★★★
-                noise = self._extract_noise_level(gp.kernel_)
-                if noise is not None:
-                    logger.info(f"  [{name}] 📊 WhiteKernel学到的噪声标准差(标准化空间): {np.sqrt(noise):.4f}")
-            self.cv_r2_ = {} 
-            self._cross_validate(X_arr, y, cv=5)
-    def predict(self, X):
+            if new_lml >= current_lml - self.lml_tol:
+                # ✅ 全部剔除成功
+                logger.info(f"  [{name}] 🔍 ARD第{round_num}轮: "
+                           f"{len(current_active)}维→{len(keep)}维, "
+                           f"LML: {current_lml:.1f}→{new_lml:.1f} ✅ "
+                           f"(剔除维度: {removed_this_round})")
+                logger.info(f"  [{name}] ✅ 核: {gp_new.kernel_}")
+
+                new_noise = self._extract_noise_level(gp_new.kernel_)
+                if new_noise is not None:
+                    logger.info(f"  [{name}] 📊 噪声σ: {np.sqrt(new_noise):.4f}")
+
+                new_ls = self._extract_length_scale(gp_new.kernel_)
+                if not isinstance(new_ls, np.ndarray):
+                    stopped_reason = "无法提取length_scale"
+                    break
+                current_active = keep
+                current_model = gp_new
+                current_lml = new_lml
+                current_ls = new_ls
+            else:
+                # ❌ 全部剔除LML恶化 → 逐个踢
+                logger.info(f"  [{name}] ⚠️ ARD第{round_num}轮: 全部剔除LML恶化 "
+                           f"({current_lml:.1f}→{new_lml:.1f}), 改为逐个踢")
+
+                removed_one_by_one = []
+                temp_active = list(current_active)
+                temp_ls = current_ls.copy()
+                temp_model = current_model
+                temp_lml = current_lml
+
+                for dim in current_irrelevant:
+                    if dim not in temp_active:
+                        continue
+                    if len(temp_active) - 1 < 2:
+                        break
+                    # 每次循环重建字典，因为 temp_active/temp_ls 可能变化
+                    temp_active_to_ls = dict(zip(temp_active, temp_ls))
+
+                    keep_one = [d for d in temp_active if d != dim]
+                    X_one = X_scaled[:, keep_one]
+                    keep_ls_one = [temp_active_to_ls[d] for d in keep_one]
+
+                    kern_one = self._build_kernel(
+                        length_scale=keep_ls_one,
+                        noise_level=self._extract_noise_level(temp_model.kernel_) or 0.1
+                    )
+
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", ConvergenceWarning)
+                        gp_one = GaussianProcessRegressor(
+                            kernel=kern_one,
+                            alpha=alpha_val,
+                            n_restarts_optimizer=20,
+                            random_state=42
+                        )
+                        gp_one.fit(X_one, y_scaled)
+
+                    one_lml = gp_one.log_marginal_likelihood_value_
+                    dim_ls_val = temp_active_to_ls[dim]
+                    if one_lml >= temp_lml - self.lml_tol:
+                        new_ls = self._extract_length_scale(gp_one.kernel_)
+                        if not isinstance(new_ls, np.ndarray):
+                            logger.warning(f"  [{name}] ⚠️ 逐个踢 dim{dim} 无法提取 ls，跳过")
+                            continue
+                        removed_one_by_one.append(dim)
+                        logger.info(f"  [{name}]   逐个踢 dim{dim}(ls={dim_ls_val:.0f}): "
+                                   f"LML {temp_lml:.1f}→{one_lml:.1f} ✅")
+                        temp_active = keep_one
+                        temp_model = gp_one
+                        temp_lml = one_lml
+                        temp_ls = new_ls
+                    else:
+                        logger.info(f"  [{name}]   逐个踢 dim{dim}(ls={dim_ls_val:.0f}): "
+                                   f"LML {temp_lml:.1f}→{one_lml:.1f} ❌ 保留")
+
+                if removed_one_by_one:
+                    current_active = temp_active
+                    current_model = temp_model
+                    current_lml = temp_lml
+                    current_ls = temp_ls
+                    logger.info(f"  [{name}] ✅ 逐个踢结果: 剔除{removed_one_by_one}, "
+                               f"{n_dim}维→{len(current_active)}维")
+                else:
+                    logger.info(f"  [{name}] 🛑 逐个踢也无改善，停止降维")
+
+                stopped_reason = f"LML守门(第{round_num}轮,逐个踢)"
+                break
+
+        self.active_dims_[name] = current_active
+        self.models[name] = current_model
+
+        still_irrelevant = (self._find_irrelevant_dims(current_ls)
+                            if isinstance(current_ls, np.ndarray) else [])
+        logger.info(f"  [{name}] 🏁 动态ARD降维: {n_dim}维→{len(current_active)}维 "
+                   f"({round_num}轮, 原因: {stopped_reason})"
+                   f"{' ⚠️仍有残余' if still_irrelevant else ' ✅干净'}")
+
+    def fit(self, X, y, target_names=None):
+        X_arr = self._to_array(X)
         if isinstance(X, pd.DataFrame):
-            X_arr = X.values
+            self.feature_names = list(X.columns)
         else:
-            X_arr = X
+            self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]
+
+        if target_names is not None:
+            self.target_names = target_names
+
+        X_scaled = self.scaler_X.fit_transform(X_arr)
+        n_dim = X_scaled.shape[1]
+
+        logger.info(f"  X_scaled: 均值 = {X_scaled.mean(axis=0)}")
+        logger.info(f"  X_scaled: 标准差 = {X_scaled.std(axis=0)}")
+
+        for i, name in enumerate(self.target_names):
+            y_i = self._get_y_column(y, i)
+            scaler_y = StandardScaler()
+            scaler_y.fit(y_i.reshape(-1, 1))
+            self.scaler_y_dict[name] = scaler_y
+            y_scaled = scaler_y.transform(y_i.reshape(-1, 1)).ravel()
+
+            logger.info(f"  [{name}] 原始 y: min={y_i.min():.6f}, max={y_i.max():.6f}, "
+                        f"mean={y_i.mean():.6f}, std={y_i.std():.6f}")
+            logger.info(f"  [{name}] 标准化后 y_scaled: min={y_scaled.min():.6f}, "
+                        f"max={y_scaled.max():.6f}, mean={y_scaled.mean():.6f}, std={y_scaled.std():.6f}")
+            logger.info(f"  [{name}] y_scaled 样本（前10个）: {y_scaled[:10]}")
+
+            # ================= RF 基线探路 =================
+            logger.info(f"  [{name}] 正在运行 RF 基线测试...")
+            rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+            rf_scores = cross_val_score(rf, X_scaled, y_scaled, cv=5, scoring='r2')
+            logger.info(f"  [{name}] 🌲 RF基线 R² = {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
+
+            # ★★★ 统一 kernel ★★★
+            kernel = self._build_kernel(np.ones(n_dim), noise_level=0.1)
+            alpha_val = 0.0  # 噪声完全由 WhiteKernel 建模，alpha=0 避免双重计数
+            self.alpha_dict_[name] = alpha_val
+
+            gp = GaussianProcessRegressor(
+                kernel=kernel,
+                alpha=alpha_val,
+                n_restarts_optimizer=20,
+                random_state=42
+            )
+
+            start_time = time.time()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", ConvergenceWarning)
+                gp.fit(X_scaled, y_scaled)
+            fit_time = time.time() - start_time
+
+            self.models[name] = gp
+            logger.info(f"  [{name}] GP训练耗时: {fit_time:.2f}秒")
+            logger.info(f"  [{name}] 最优核参数: {gp.kernel_}")
+            logger.info(f"  [{name}] 对数边际似然: {gp.log_marginal_likelihood_value_:.4f}")
+
+            # ★★★ 动态ARD诊断 ★★★
+            final_lengths = self._extract_length_scale(gp.kernel_)
+            if isinstance(final_lengths, np.ndarray):
+                # 撞上限只做诊断报告
+                n_wall = sum(1 for ls in final_lengths if ls >= LS_UPPER * 0.99)
+                if n_wall > 0:
+                    wall_dims = [j for j, ls in enumerate(final_lengths) if ls >= LS_UPPER * 0.99]
+                    logger.warning(f"  [{name}] ⚠️ {n_wall}个维度撞上限(dim{wall_dims})")
+
+                # 动态间隔检测
+                irrelevant = self._find_irrelevant_dims(final_lengths)
+                if irrelevant:
+                    ls_vals = [f"dim{d}(ls={final_lengths[d]:.0f})" for d in irrelevant]
+                    logger.info(f"  [{name}] 🎯 动态间隔检测到{len(irrelevant)}个无关维度: {ls_vals}")
+                else:
+                    if n_wall > 0:
+                        logger.info(f"  [{name}] ℹ️ 撞墙但无对数间隔，所有维度ls均偏大")
+                    else:
+                        logger.info(f"  [{name}] ✅ 所有维度均相关，无需降维")
+
+            # ★★★ WhiteKernel 噪声报告 ★★★
+            noise = self._extract_noise_level(gp.kernel_)
+            if noise is not None:
+                logger.info(f"  [{name}] 📊 WhiteKernel噪声σ: {np.sqrt(noise):.4f}")
+
+            # ★★★ 降维前生成 ARD 重要性热力图 ★★★
+            if isinstance(final_lengths, np.ndarray):
+                # 在降维前保存原始维度的重要性，用于绘制热力图
+                self._pre_reduction_importance[name] = final_lengths
+
+            # ★★★ 动态ARD 自动降维 ★★★
+            if isinstance(final_lengths, np.ndarray):
+                irrelevant_dims = irrelevant  # 复用上面诊断代码已计算的结果
+                n_irrelevant = len(irrelevant_dims)
+
+                if n_irrelevant > 0 and n_dim - n_irrelevant >= 2:
+                    self._ard_reduce(name, X_scaled, y_scaled, n_dim,
+                                     final_lengths, gp, gp.log_marginal_likelihood_value_,
+                                     alpha_val)
+                else:
+                    self.active_dims_[name] = list(range(n_dim))
+            else:
+                self.active_dims_[name] = list(range(n_dim))
+
+            # 训练集预测（用 self.models[name] 而非 gp，确保 ARD 降维后使用最终模型）
+            y_pred_scaled, _ = self.models[name].predict(X_scaled[:, self.active_dims_[name]], return_std=True)
+            logger.info(f"  [{name}] 训练集上预测的 y_scaled: min={y_pred_scaled.min():.6f}, "
+                        f"max={y_pred_scaled.max():.6f}, mean={y_pred_scaled.mean():.6f}")
+
+        # self.cv_r2_ = {}
+        # self._cross_validate(X_arr, y, cv=5)
+
+    def predict(self, X):
+        X_arr = self._to_array(X)
         X_scaled = self.scaler_X.transform(X_arr)
         results = {}
         for name, gp in self.models.items():
-            y_pred_scaled, sigma_scaled = gp.predict(X_scaled, return_std=True)
+            X_active = X_scaled[:, self.active_dims_[name]]
+            y_pred_scaled, sigma_scaled = gp.predict(X_active, return_std=True)
             y_pred = self.scaler_y_dict[name].inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
-            sigma = sigma_scaled * self.scaler_y_dict[name].scale_[0] 
+            sigma = sigma_scaled * self.scaler_y_dict[name].scale_[0]
             results[name] = (y_pred, sigma)
         return results
 
+    def _predict_single(self, name, X_scaled, return_std=True):
+        X_active = X_scaled[:, self.active_dims_[name]]
+        return self.models[name].predict(X_active, return_std=return_std)
+
+    def _get_full_importance(self, name, n_vars):
+        lengths_reduced = self._extract_length_scale(self.models[name].kernel_)
+        active = self.active_dims_[name]
+        imp = np.zeros(n_vars)
+        if lengths_reduced is not None:
+            if np.isscalar(lengths_reduced):
+                for idx in active:
+                    imp[idx] = 1.0 / (lengths_reduced + 1e-12)
+            else:
+                for j, orig_idx in enumerate(active):
+                    imp[orig_idx] = 1.0 / (lengths_reduced[j] + 1e-12)
+        return imp
+
     def _cross_validate(self, X_arr, y, cv=5):
-        """正确的交叉验证：每折内部独立 fit scaler"""
+        """交叉验证（报告用）。
+
+        注意：CV 中使用的 active_dims_ 来自全数据 ARD 降维结果，
+        并非在每个 fold 内部重新降维，因此分数可能偏高，仅作粗略参考。
+        """
         from sklearn.model_selection import KFold
         from sklearn.base import clone
-        
+
+        logger.info("[CV] 开始交叉验证（注意：降维基于全数据，分数仅作参考）")
         kf = KFold(n_splits=cv, shuffle=True, random_state=42)
-        
+
         for i, name in enumerate(self.target_names):
-            y_i = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
-            
+            y_i = self._get_y_column(y, i)
+            active = self.active_dims_[name]
+
             r2_list, rmse_list, mae_list = [], [], []
-            
+
             for train_idx, test_idx in kf.split(X_arr):
-                X_tr, X_te = X_arr[train_idx], X_arr[test_idx]
+                X_tr = X_arr[train_idx][:, active]
+                X_te = X_arr[test_idx][:, active]
                 y_tr, y_te = y_i[train_idx], y_i[test_idx]
-                
+
                 scaler_x_cv = StandardScaler()
                 scaler_y_cv = StandardScaler()
-                
+
                 X_tr_s = scaler_x_cv.fit_transform(X_tr)
                 X_te_s = scaler_x_cv.transform(X_te)
                 y_tr_s = scaler_y_cv.fit_transform(y_tr.reshape(-1, 1)).ravel()
-                
+
                 gp_cv = clone(self.models[name])
-                gp_cv.fit(X_tr_s, y_tr_s)
-                
+
+                with warnings.catch_warnings():          # ★ 抑制CV时的ConvergenceWarning
+                    warnings.simplefilter("ignore", ConvergenceWarning)
+                    gp_cv.fit(X_tr_s, y_tr_s)
+
                 y_pred_s = gp_cv.predict(X_te_s)
                 y_pred_real = scaler_y_cv.inverse_transform(y_pred_s.reshape(-1, 1)).ravel()
-                
+
                 ss_res = np.sum((y_te - y_pred_real) ** 2)
                 ss_tot = np.sum((y_te - np.mean(y_te)) ** 2)
                 r2 = 1 - ss_res / (ss_tot + 1e-10)
                 rmse = np.sqrt(np.mean((y_te - y_pred_real) ** 2))
                 mae = np.mean(np.abs(y_te - y_pred_real))
-                
+
                 r2_list.append(r2)
                 rmse_list.append(rmse)
                 mae_list.append(mae)
-            # ★ 新增：保存CV结果供外部读取
+
             mean_r2 = np.mean(r2_list)
             self.cv_r2_[name] = mean_r2
-            logger.info(f"[CV] {name}: R²={np.mean(r2_list):.4f}±{np.std(r2_list):.4f}, "
+            logger.info(f"[CV] {name}: R²={mean_r2:.4f}±{np.std(r2_list):.4f}, "
                  f"RMSE={np.mean(rmse_list):.2f}, MAE={np.mean(mae_list):.2f}")
+
     def _extract_length_scale(self, kernel_obj):
-        """递归提取 Matern 核的 length_scale，不管核怎么嵌套"""
         params = kernel_obj.get_params()
         if 'length_scale' in params and isinstance(params['length_scale'], np.ndarray):
             return params['length_scale']
@@ -249,7 +494,6 @@ class SurrogateModel:
         return None
 
     def _extract_noise_level(self, kernel_obj):
-        """递归提取 WhiteKernel 的 noise_level，没有则返回 None"""
         from sklearn.gaussian_process.kernels import WhiteKernel as _WK
         if isinstance(kernel_obj, _WK):
             return kernel_obj.noise_level
@@ -261,51 +505,46 @@ class SurrogateModel:
                     return result
         return None
 
+
     # ===================== 诊断图 =====================
-    def plot_diagnostics(self, X, y, iteration=None):
-        if isinstance(X, pd.DataFrame):
-            X_arr = X.values
-        else:
-            X_arr = X
+    def plot_diagnostics(self, X, y, iteration=None, width_ratio: str = '1/3'):
+        X_arr = self._to_array(X)
         X_scaled = self.scaler_X.transform(X_arr)
 
-        # ----- 根据全局配置计算诊断图尺寸（1/3 页宽，保持原图宽高比 1.2） -----
-        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
-        diag_width = page_width_inch * WIDTH_RATIOS['1/3']
-        diag_height = diag_width / 1.2            # 原图 (6,5) 宽高比 6/5 = 1.2
+        # ----- 诊断图尺寸 -----
+        diag_width, diag_height = _plot_config.get_figure_size(width_ratio, aspect_ratio=1.2)
 
         for i, name in enumerate(self.target_names):
-            y_true = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
-            y_pred_scaled, y_std = self.models[name].predict(X_scaled, return_std=True)
+            y_true = self._get_y_column(y, i)
+            y_pred_scaled, y_std = self._predict_single(name, X_scaled, return_std=True)
             y_pred = self.scaler_y_dict[name].inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
             residuals = y_true - y_pred
             suffix = f"_iter{iteration}" if iteration is not None else ""
 
             # 1) 预测 vs 真实
             fig_pred, ax_pred = plt.subplots(figsize=(diag_width, diag_height))
-            ax_pred.scatter(y_true, y_pred, alpha=0.7, edgecolors='k', label='预测值')
+            ax_pred.scatter(y_true, y_pred, s=_plot_config.get_scatter_size(width_ratio), alpha=0.7, edgecolors='k', label='预测值')
             ax_pred.plot([y_true.min(), y_true.max()], [y_true.min(), y_true.max()], 'r--', label='理想线')
             ax_pred.set_xlabel('真实值')
             ax_pred.set_ylabel('预测值')
-            if SHOW_TITLE:                     # 根据全局开关控制标题
+            # 应用显示设置
+            display_settings = _plot_config.apply_display_settings(ax_pred)
+            if display_settings['show_title']:
                 ax_pred.set_title(f'{name} - 预测值与真实值对比')
-            if SHOW_LEGEND:
+            if display_settings['show_legend']:
                 ax_pred.legend()
-            if SHOW_GRID:
-                ax_pred.grid(True, alpha=0.3)
             self._save_fig(fig_pred, f"{name}_pred_vs_true{suffix}")
             plt.close(fig_pred)
 
             # 2) 残差图
             fig_res, ax_res = plt.subplots(figsize=(diag_width, diag_height))
-            ax_res.scatter(y_pred, residuals, alpha=0.7, edgecolors='k')
+            ax_res.scatter(y_pred, residuals, s=_plot_config.get_scatter_size(width_ratio), alpha=0.7, edgecolors='k')
             ax_res.axhline(y=0, color='r', linestyle='--')
             ax_res.set_xlabel('预测值')
             ax_res.set_ylabel('残差')
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax_res)
+            if display_settings['show_title']:
                 ax_res.set_title(f'{name} - 残差图')
-            if SHOW_GRID:
-                ax_res.grid(True, alpha=0.3)
             self._save_fig(fig_res, f"{name}_residuals{suffix}")
             plt.close(fig_res)
 
@@ -314,39 +553,88 @@ class SurrogateModel:
             ax_hist.hist(residuals, bins=20, edgecolor='k', alpha=0.7)
             ax_hist.set_xlabel('预测误差')
             ax_hist.set_ylabel('频数')
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax_hist)
+            if display_settings['show_title']:
                 ax_hist.set_title(f'{name} - 误差分布')
-            if SHOW_GRID:
-                ax_hist.grid(True, alpha=0.3)
             self._save_fig(fig_hist, f"{name}_error_hist{suffix}")
             plt.close(fig_hist)
 
         return self.save_dir
 
+    # ===================== ARD 特征重要性热力图 =====================
+    def plot_ard_importance_heatmap(self, iteration=None):
+        """
+        生成 ARD 特征重要性热力图（优先使用降维前的原始重要性）
+        
+        Args:
+            iteration: 迭代标识
+        """
+        if not self.models:
+            logger.warning("无法生成热力图：模型未训练")
+            return
+
+        n_vars = len(self.feature_names)
+        importance = {}
+        
+        for name in self.target_names:
+            # 优先使用降维前的原始重要性
+            if name in self._pre_reduction_importance:
+                lengths = self._pre_reduction_importance[name]
+            else:
+                # 回退到从模型提取
+                lengths = self._extract_length_scale(self.models[name].kernel_)
+            
+            if lengths is not None:
+                if np.isscalar(lengths):
+                    imp = np.ones(n_vars) / (lengths + 1e-12)
+                else:
+                    imp = 1.0 / (lengths + 1e-12)
+            else:
+                imp = np.ones(n_vars)
+            
+            importance[name] = imp / imp.sum()
+
+        # 绘制热力图
+        import seaborn as sns
+        
+        var_names = self.feature_names
+        importance_matrix = np.array([importance[name] for name in self.target_names])
+        
+        # 图尺寸
+        width, height = _plot_config.get_figure_size('1', aspect_ratio=1.2)
+        fig, ax = plt.subplots(figsize=(width, height))
+        
+        # 绘制热力图
+        sns.heatmap(importance_matrix, 
+                    annot=True, fmt='.4f', 
+                    cmap='RdYlGn_r',  # 红色=重要，绿色=不重要
+                    ax=ax,
+                    xticklabels=var_names,
+                    yticklabels=self.target_names,
+                    vmin=0, vmax=1)
+        
+        ax.set_xlabel('输入维度')
+        ax.set_ylabel('输出目标')
+        ax.set_title('ARD Feature Importance Heatmap (Normalized per target)')
+        
+        plt.tight_layout()
+        suffix = f"_iter{iteration}" if iteration is not None else ""
+        self._save_fig(fig, f"ard_importance_heatmap{suffix}")
+        plt.close(fig)
+
     # ===================== 敏感性与主效应 =====================
     def plot_sensitivity_and_main_effects(self, X, y, top_k=3, iteration=None):
-        if isinstance(X, pd.DataFrame):
-            X_arr = X.values
-        else:
-            X_arr = X
+        X_arr = self._to_array(X)
         n_vars = X_arr.shape[1]
         var_names = self.feature_names
 
         importance = {}
         for i, name in enumerate(self.target_names):
-            lengths = self._extract_length_scale(self.models[name].kernel_)
-            if lengths is None:
-                logger.warning(f"  [{name}] 未能提取 length_scale，跳过敏感性分析")
-                continue
-            if np.isscalar(lengths):
-                lengths = np.full(n_vars, lengths)
-            imp = 1.0 / (lengths + 1e-12)
+            imp = self._get_full_importance(name, n_vars)
             importance[name] = imp / imp.sum()
 
-        # ----- 根据全局配置计算敏感性条形图尺寸（全宽，保持原图宽高比 1.6） -----
-        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
-        sens_width = page_width_inch * WIDTH_RATIOS['1']      # 全宽
-        sens_height = sens_width / 1.6                        # 原 (8,5) 宽高比 8/5 = 1.6
+        # ----- 敏感性条形图尺寸（全宽，宽高比 1.6） -----
+        sens_width, sens_height = _plot_config.get_figure_size('1', aspect_ratio=1.6)
 
         for i, name in enumerate(self.target_names):
             imp = importance[name]
@@ -359,10 +647,9 @@ class SurrogateModel:
             ax_bar.set_xticks(range(n_vars))
             ax_bar.set_xticklabels(np.array(var_names)[idx_sorted], rotation=45, ha='right')
             ax_bar.set_ylabel('敏感性 (1/长度尺度)')
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax_bar)
+            if display_settings['show_title']:
                 ax_bar.set_title(f'{name} - 变量敏感性')
-            if SHOW_GRID:
-                ax_bar.grid(True, alpha=0.3)
             plt.tight_layout()
             self._save_fig(fig_bar, f"{name}_sensitivity{suffix}")
             plt.close(fig_bar)
@@ -379,7 +666,8 @@ class SurrogateModel:
                 X_test = np.tile(X_arr.mean(axis=0), (100, 1))
                 grid = np.linspace(X_arr[:, var_i].min(), X_arr[:, var_i].max(), 100)
                 X_test[:, var_i] = grid
-                pred_y, _ = self.models[name].predict(self.scaler_X.transform(X_test), return_std=True)
+                pred_y, _ = self._predict_single(name,self.scaler_X.transform(X_test), return_std=True)
+                
                 y_plot = self.scaler_y_dict[name].inverse_transform(pred_y.reshape(-1, 1)).ravel()
                 axes_me[j].plot(grid, y_plot, 'b-')
                 # 单位处理
@@ -390,41 +678,27 @@ class SurrogateModel:
                 xlabel = f"{var_names[var_i]} ({unit})" if unit else var_names[var_i]
                 axes_me[j].set_xlabel(xlabel)
                 axes_me[j].set_ylabel(name)
-                if SHOW_TITLE:
+                display_settings = _plot_config.apply_display_settings(axes_me[j])
+                if display_settings['show_title']:
                     axes_me[j].set_title(f'{var_names[var_i]} 的主效应')
-                if SHOW_GRID:
-                    axes_me[j].grid(True, alpha=0.3)
             plt.tight_layout()
             self._save_fig(fig_me, f"{name}_main_effects{suffix}")
             plt.close(fig_me)
 
     # ===================== 二维/三维可视化 =====================
-    def plot_2d_contour_and_surface(self, X, y, iteration=None):
-        if isinstance(X, pd.DataFrame):
-            X_arr = X.values
-        else:
-            X_arr = X
+    def plot_2d_contour_and_surface(self, X, y, iteration=None, width_ratio_2d: str = '1/2', width_ratio_3d: str = '1'):
+        X_arr = self._to_array(X)
         var_names = self.feature_names
         n_vars = X_arr.shape[1]
         if n_vars < 2:
             return
 
-        # ----- 2D 图使用半宽，保持原图宽高比 4/3 -----
-        page_width_inch = WORD_PAGE_WIDTH_CM / INCH_TO_CM
-        plot2d_width = page_width_inch * WIDTH_RATIOS['1/2']
-        plot2d_height = plot2d_width / (4/3)        # 原 (8,6) 宽高比 8/6 = 4/3
-        # 3D 图使用 70% 半宽，保持原宽高比 10/7
-        plot3d_width = page_width_inch * 0.7
-        plot3d_height = plot3d_width / (10/7)
+        # ----- 图尺寸 -----
+        plot2d_width, plot2d_height = _plot_config.get_figure_size(width_ratio_2d, aspect_ratio=4/3)
+        plot3d_width, plot3d_height = _plot_config.get_figure_size(width_ratio_3d, aspect_ratio=1)
 
         for i, name in enumerate(self.target_names):
-            lengths = self._extract_length_scale(self.models[name].kernel_)
-            if lengths is None:
-                logger.warning(f"  [{name}] 未能提取 length_scale，跳过2D可视化")
-                continue
-            if np.isscalar(lengths):
-                lengths = np.full(n_vars, lengths)
-            imp = 1.0 / (lengths + 1e-12)
+            imp = self._get_full_importance(name, n_vars)
             top2 = np.argsort(imp)[-2:][::-1]
             v1, v2 = top2[0], top2[1]
 
@@ -435,27 +709,26 @@ class SurrogateModel:
             X_grid[:, v1] = g1.ravel()
             X_grid[:, v2] = g2.ravel()
 
-            pred, sigma = self.models[name].predict(self.scaler_X.transform(X_grid), return_std=True)
+            pred, sigma = self._predict_single(name,self.scaler_X.transform(X_grid), return_std=True)
             pred_real = self.scaler_y_dict[name].inverse_transform(pred.reshape(-1, 1)).ravel().reshape(g1.shape)
             sigma_real = self.scaler_y_dict[name].scale_[0] * sigma.reshape(g1.shape)
 
-            y_true = y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
+            y_true = self._get_y_column(y, i)
             suffix = f"_iter{iteration}" if iteration is not None else ""
 
             # 1) 预测等高线
             fig1, ax1 = plt.subplots(figsize=(plot2d_width, plot2d_height))
-            sc = ax1.scatter(X_arr[:, v1], X_arr[:, v2], c=y_true, cmap='viridis', edgecolors='k', label='数据点')
+            sc = ax1.scatter(X_arr[:, v1], X_arr[:, v2], s=_plot_config.get_scatter_size(width_ratio_2d), c=y_true, cmap='viridis', edgecolors='k', label='数据点')
             plt.colorbar(sc, ax=ax1, label=name)
             cont = ax1.contour(g1, g2, pred_real, levels=10, colors='red', linewidths=1.5)
             ax1.clabel(cont, inline=True)                     # 去掉 fontsize，使用全局字号
             ax1.set_xlabel(var_names[v1])
             ax1.set_ylabel(var_names[v2])
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax1)
+            if display_settings['show_title']:
                 ax1.set_title(f'{name} - Kriging预测等高线')
-            if SHOW_LEGEND:
+            if display_settings['show_legend']:
                 ax1.legend()
-            if SHOW_GRID:
-                ax1.grid(True, alpha=0.3)
             self._save_fig(fig1, f"{name}_2d_pred_contour{suffix}")
             plt.close(fig1)
 
@@ -463,36 +736,34 @@ class SurrogateModel:
             fig2, ax2 = plt.subplots(figsize=(plot2d_width, plot2d_height))
             im = ax2.contourf(g1, g2, sigma_real, cmap='hot', levels=15)
             plt.colorbar(im, ax=ax2, label='预测不确定性 (σ)')
-            ax2.scatter(X_arr[:, v1], X_arr[:, v2], c='white', edgecolors='k')
+            ax2.scatter(X_arr[:, v1], X_arr[:, v2], s=_plot_config.get_scatter_size(width_ratio_2d), c='white', edgecolors='k')
             ax2.set_xlabel(var_names[v1])
             ax2.set_ylabel(var_names[v2])
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax2)
+            if display_settings['show_title']:
                 ax2.set_title(f'{name} - 预测不确定性')
-            if SHOW_GRID:
-                ax2.grid(True, alpha=0.3)
             self._save_fig(fig2, f"{name}_2d_uncertainty{suffix}")
             plt.close(fig2)
 
             # 3) 绝对误差散点图
-            y_pred_train = self.models[name].predict(self.scaler_X.transform(X_arr), return_std=False)
+            y_pred_train = self._predict_single(name,self.scaler_X.transform(X_arr), return_std=False)
             y_pred_train = self.scaler_y_dict[name].inverse_transform(y_pred_train.reshape(-1, 1)).ravel()
             abs_err = np.abs(y_true - y_pred_train)
             fig3, ax3 = plt.subplots(figsize=(plot2d_width, plot2d_height))
-            sp = ax3.scatter(X_arr[:, v1], X_arr[:, v2], c=abs_err, cmap='Reds', edgecolors='k')
+            sp = ax3.scatter(X_arr[:, v1], X_arr[:, v2], s=_plot_config.get_scatter_size(width_ratio_2d), c=abs_err, cmap='Reds', edgecolors='k')
             plt.colorbar(sp, ax=ax3, label='绝对误差')
             ax3.set_xlabel(var_names[v1])
             ax3.set_ylabel(var_names[v2])
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax3)
+            if display_settings['show_title']:
                 ax3.set_title(f'{name} - 训练集绝对误差')
-            if SHOW_GRID:
-                ax3.grid(True, alpha=0.3)
             self._save_fig(fig3, f"{name}_2d_abs_error{suffix}")
             plt.close(fig3)
 
             # 4) 3D 响应曲面
             fig4 = plt.figure(figsize=(plot3d_width, plot3d_height))
             ax4 = fig4.add_subplot(111, projection='3d')
-            ax4.scatter(X_arr[:, v1], X_arr[:, v2], y_true, c='blue', marker='o', label='真实数据',s=self.point_size)
+            ax4.scatter(X_arr[:, v1], X_arr[:, v2], y_true, s=_plot_config.get_scatter_size(width_ratio_3d, scale_factor=0.3), c='blue', marker='o', label='真实数据')
             surf = ax4.plot_surface(g1, g2, pred_real, cmap='viridis', alpha=0.6)
             from matplotlib.patches import Patch
             legend_elements = [Patch(facecolor='blue', label='真实数据'),
@@ -501,7 +772,8 @@ class SurrogateModel:
             ax4.set_xlabel(var_names[v1])
             ax4.set_ylabel(var_names[v2])
             ax4.set_zlabel(name)
-            if SHOW_TITLE:
+            display_settings = _plot_config.apply_display_settings(ax4)
+            if display_settings['show_title']:
                 ax4.set_title(f'{name} - 3D响应曲面')
             fig4.colorbar(surf, ax=ax4, shrink=0.5, aspect=10)
             self._save_fig(fig4, f"{name}_3d_surface{suffix}")

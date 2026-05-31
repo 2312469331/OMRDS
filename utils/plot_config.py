@@ -16,6 +16,7 @@ from typing import Optional, Dict, Any, Tuple, List
 # ========================= 全局缩放与路径 =========================
 FONT_SCALE = 1.0                     # 全局字体缩放系数，1.0 为五号字基准
 DEFAULT_SAVE_DIR = "./plots"         # 图片默认保存路径
+DEFAULT_DATA_DIR = "./data"          # 数据文件（CSV等）默认保存路径
 DEFAULT_DPI = 300                    # 默认DPI
 DEFAULT_FORMATS = ('png', 'pdf', 'svg')  # 默认保存格式
 
@@ -78,6 +79,16 @@ def setup_matplotlibrc():
         'figure.titlesize': 10.5 * FONT_SCALE,                     # 图标题（五号）
         'lines.markersize': 5 * FONT_SCALE,                        # 点大小适当
 
+        # ---- 图例配置 ----
+        'legend.labelspacing': 0.1,        # 标签之间的垂直间距（行间距）
+        'legend.handletextpad': 0.1,       # 标记与文字之间的水平间距
+        'legend.handlelength': 1,          # 图例标记的长度
+        'legend.borderpad': 0.0,           # 图例边框内边距
+        'legend.columnspacing': 0.1,       # 多列图例时的列间距
+        'legend.frameon': True,            # 显示图例边框
+        'legend.facecolor': 'white',       # 图例背景颜色（白色）
+        'legend.framealpha': 0.5,          # 图例背景透明度（完全不透明）
+
         # ---- 刻度格式 ----
         'axes.formatter.use_mathtext': False,
         'axes.formatter.limits': SCI_LIMITS,
@@ -87,6 +98,8 @@ def setup_matplotlibrc():
         'savefig.dpi': DEFAULT_DPI,
         'savefig.bbox': 'tight',
         'savefig.transparent': True,
+        'xtick.direction': 'in',
+        'ytick.direction': 'in',
     })
 
 # 初始化matplotlib配置
@@ -115,10 +128,12 @@ class PlotConfig:
     
     def __init__(self, 
                  save_dir: Optional[str] = None,
+                 data_dir: Optional[str] = None,
                  dpi: Optional[int] = None,
                  formats: Optional[Tuple[str, ...]] = None,
                  width_ratio: Optional[str] = None,
                  aspect_ratio: Optional[float] = None,
+                 scatter_size_full: int = 48,
                  show_title: Optional[bool] = None,
                  show_axis_labels: Optional[bool] = None,
                  show_legend: Optional[bool] = None,
@@ -130,10 +145,12 @@ class PlotConfig:
         
         Args:
             save_dir: 图片保存目录
+            data_dir: 数据文件（CSV等）保存目录
             dpi: 图片DPI
             formats: 保存格式元组，如 ('png', 'pdf', 'svg')
             width_ratio: 页面宽度比例，如 '1/2', '1/3'
             aspect_ratio: 宽高比
+            scatter_size_full: 全页宽时 scatter 标记大小（pt²），其它宽度按比例缩放
             show_title: 是否显示标题
             show_axis_labels: 是否显示坐标轴标签
             show_legend: 是否显示图例
@@ -143,10 +160,12 @@ class PlotConfig:
         """
         # 使用全局默认值或自定义值
         self.save_dir = save_dir or DEFAULT_SAVE_DIR
+        self.data_dir = data_dir or DEFAULT_DATA_DIR
         self.dpi = dpi or DEFAULT_DPI
         self.formats = formats or DEFAULT_FORMATS
         self.width_ratio = width_ratio or DEFAULT_WIDTH_RATIO
         self.aspect_ratio = aspect_ratio or DEFAULT_ASPECT_RATIO
+        self.scatter_size_full = scatter_size_full  # 全页宽时 scatter 大小
         
         # 显示开关
         self.show_title = show_title if show_title is not None else SHOW_TITLE
@@ -160,6 +179,7 @@ class PlotConfig:
         
         # 确保保存目录存在
         os.makedirs(self.save_dir, exist_ok=True)
+        os.makedirs(self.data_dir, exist_ok=True)
     
     def update(self, **kwargs):
         """更新配置参数"""
@@ -169,34 +189,64 @@ class PlotConfig:
             else:
                 self.custom_config[key] = value
         
-        # 如果更新了save_dir，确保目录存在
+        # 如果更新了保存目录，确保目录存在
         if 'save_dir' in kwargs:
             os.makedirs(self.save_dir, exist_ok=True)
+        if 'data_dir' in kwargs:
+            os.makedirs(self.data_dir, exist_ok=True)
     
-    def get_figure_size(self, width_ratio: Optional[str] = None) -> Tuple[float, float]:
+    def get_figure_size(self, width_ratio: Optional[str] = None,
+                        aspect_ratio: Optional[float] = None) -> Tuple[float, float]:
         """
         计算图片尺寸（英寸）
         
         Args:
             width_ratio: 页面宽度比例，如 '1/2', '1/3'，默认使用配置中的值
+            aspect_ratio: 宽高比（宽/高），None 时使用配置默认值
         
         Returns:
             (width_inch, height_inch)
         """
         ratio = width_ratio or self.width_ratio
+        ar = aspect_ratio if aspect_ratio is not None else self.aspect_ratio
         width_ratio_value = WIDTH_RATIOS.get(ratio, WIDTH_RATIOS[DEFAULT_WIDTH_RATIO])
         
         fig_width_cm = WORD_PAGE_WIDTH_CM * width_ratio_value
         fig_width_inch = fig_width_cm / INCH_TO_CM
-        fig_height_inch = fig_width_inch / self.aspect_ratio
+        fig_height_inch = fig_width_inch / ar
         
         return (fig_width_inch, fig_height_inch)
+    
+    def get_scatter_size(self, width_ratio: Optional[str] = None, scale_factor: float = 1.0) -> float:
+        """
+        根据页宽比例返回 scatter 标记大小（pt²）
+        
+        考虑到小图中标题和刻度占据的相对面积更大，使用非线性缩放：
+        scatter_size = scatter_size_full * width_ratio^1.5 * scale_factor
+        
+        例如（scatter_size_full=48）:
+        - '1': 48 * 1^1.5 = 48
+        - '1/2': 48 * 0.5^1.5 ≈ 17 (而非简单的 24)
+        - '1/3': 48 * (1/3)^1.5 ≈ 9 (而非简单的 16)
+        - '1/4': 48 * 0.25^1.5 ≈ 6 (而非简单的 12)
+        
+        Args:
+            width_ratio: 页面宽度比例，如 '1/2', '1/3'，默认使用配置中的值
+            scale_factor: 额外缩放因子，用于 3D 图或需要特别小标记的场景
+        
+        Returns:
+            scatter 标记大小（pt²）
+        """
+        ratio = width_ratio or self.width_ratio
+        width_ratio_value = WIDTH_RATIOS.get(ratio, WIDTH_RATIOS[DEFAULT_WIDTH_RATIO])
+        # 使用 1.5 次方进行非线性缩放，小图的 scatter 会更小
+        return self.scatter_size_full * (width_ratio_value ** 1.5) * scale_factor
     
     def save_figure(self, fig, base_name: str, 
                     formats: Optional[Tuple[str, ...]] = None,
                     dpi: Optional[int] = None) -> List[str]:
         """
-        保存图片到多种格式
+        保存图片到多种格式（使用配置中的 save_dir）
         
         Args:
             fig: matplotlib图形对象
@@ -209,12 +259,13 @@ class PlotConfig:
         """
         save_formats = formats or self.formats
         save_dpi = dpi or self.dpi
+        os.makedirs(self.save_dir, exist_ok=True)
         
         saved_paths = []
         for fmt in save_formats:
             path = os.path.join(self.save_dir, f"{base_name}.{fmt}")
-            if fmt in ['pdf', 'svg']:
-                fig.savefig(path, bbox_inches='tight', transparent=True)
+            if fmt in ['pdf', 'svg', 'png']:
+                fig.savefig(path, dpi=save_dpi, bbox_inches='tight', transparent=True)
             else:
                 fig.savefig(path, dpi=save_dpi, bbox_inches='tight', transparent=True)
             saved_paths.append(path)

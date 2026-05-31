@@ -26,4 +26,6 @@ def setup_logger(name: str, log_file: Path = None):
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
     
+
+    
     return logger

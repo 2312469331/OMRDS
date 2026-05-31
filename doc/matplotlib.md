@@ -4,328 +4,328 @@ class matplotlib.RcParams(*args, **kwargs)[source]
 A dict-like key-value store for config parameters, including validation.
 Validating functions are defined and associated with rc parameters in matplotlib.rcsetup.
 The list of rcParams is:
-_internal.classic_mode
-agg.path.chunksize
-animation.bitrate
-animation.codec
-animation.convert_args
-animation.convert_path
-animation.embed_limit
-animation.ffmpeg_args
-animation.ffmpeg_path
-animation.frame_format
-animation.html
-animation.writer
-axes.autolimit_mode
-axes.axisbelow
-axes.edgecolor
-axes.facecolor
-axes.formatter.limits
-axes.formatter.min_exponent
-axes.formatter.offset_threshold
-axes.formatter.use_locale
-axes.formatter.use_mathtext
-axes.formatter.useoffset
-axes.grid
-axes.grid.axis
-axes.grid.which
-axes.labelcolor
-axes.labelpad
-axes.labelsize
-axes.labelweight
-axes.linewidth
-axes.prop_cycle
-axes.spines.bottom
-axes.spines.left
-axes.spines.right
-axes.spines.top
-axes.titlecolor
-axes.titlelocation
-axes.titlepad
-axes.titlesize
-axes.titleweight
-axes.titley
-axes.unicode_minus
-axes.xmargin
-axes.ymargin
-axes.zmargin
-axes3d.automargin
-axes3d.grid
-axes3d.mouserotationstyle
-axes3d.trackballborder
-axes3d.trackballsize
-axes3d.xaxis.panecolor
-axes3d.yaxis.panecolor
-axes3d.zaxis.panecolor
-backend
-backend_fallback
-boxplot.bootstrap
-boxplot.boxprops.color
-boxplot.boxprops.linestyle
-boxplot.boxprops.linewidth
-boxplot.capprops.color
-boxplot.capprops.linestyle
-boxplot.capprops.linewidth
-boxplot.flierprops.color
-boxplot.flierprops.linestyle
-boxplot.flierprops.linewidth
-boxplot.flierprops.marker
-boxplot.flierprops.markeredgecolor
-boxplot.flierprops.markeredgewidth
-boxplot.flierprops.markerfacecolor
-boxplot.flierprops.markersize
-boxplot.meanline
-boxplot.meanprops.color
-boxplot.meanprops.linestyle
-boxplot.meanprops.linewidth
-boxplot.meanprops.marker
-boxplot.meanprops.markeredgecolor
-boxplot.meanprops.markerfacecolor
-boxplot.meanprops.markersize
-boxplot.medianprops.color
-boxplot.medianprops.linestyle
-boxplot.medianprops.linewidth
-boxplot.notch
-boxplot.patchartist
-boxplot.showbox
-boxplot.showcaps
-boxplot.showfliers
-boxplot.showmeans
-boxplot.vertical
-boxplot.whiskerprops.color
-boxplot.whiskerprops.linestyle
-boxplot.whiskerprops.linewidth
-boxplot.whiskers
-contour.algorithm
-contour.corner_mask
-contour.linewidth
-contour.negative_linestyle
-date.autoformatter.day
-date.autoformatter.hour
-date.autoformatter.microsecond
-date.autoformatter.minute
-date.autoformatter.month
-date.autoformatter.second
-date.autoformatter.year
-date.converter
-date.epoch
-date.interval_multiples
-docstring.hardcopy
-errorbar.capsize
-figure.autolayout
-figure.constrained_layout.h_pad
-figure.constrained_layout.hspace
-figure.constrained_layout.use
-figure.constrained_layout.w_pad
-figure.constrained_layout.wspace
-figure.dpi
-figure.edgecolor
-figure.facecolor
-figure.figsize
-figure.frameon
-figure.hooks
-figure.labelsize
-figure.labelweight
-figure.max_open_warning
-figure.raise_window
-figure.subplot.bottom
-figure.subplot.hspace
-figure.subplot.left
-figure.subplot.right
-figure.subplot.top
-figure.subplot.wspace
-figure.titlesize
-figure.titleweight
-font.cursive
-font.family
-font.fantasy
-font.monospace
-font.sans-serif
-font.serif
-font.size
-font.stretch
-font.style
-font.variant
-font.weight
-grid.alpha
-grid.color
-grid.linestyle
-grid.linewidth
-hatch.color
-hatch.linewidth
-hist.bins
-image.aspect
-image.cmap
-image.composite_image
-image.interpolation
-image.interpolation_stage
-image.lut
-image.origin
-image.resample
-interactive
-keymap.back
-keymap.copy
-keymap.forward
-keymap.fullscreen
-keymap.grid
-keymap.grid_minor
-keymap.help
-keymap.home
-keymap.pan
-keymap.quit
-keymap.quit_all
-keymap.save
-keymap.xscale
-keymap.yscale
-keymap.zoom
-legend.borderaxespad
-legend.borderpad
-legend.columnspacing
-legend.edgecolor
-legend.facecolor
-legend.fancybox
-legend.fontsize
-legend.framealpha
-legend.frameon
-legend.handleheight
-legend.handlelength
-legend.handletextpad
-legend.labelcolor
-legend.labelspacing
-legend.loc
-legend.markerscale
-legend.numpoints
-legend.scatterpoints
-legend.shadow
-legend.title_fontsize
-lines.antialiased
-lines.color
-lines.dash_capstyle
-lines.dash_joinstyle
-lines.dashdot_pattern
-lines.dashed_pattern
-lines.dotted_pattern
-lines.linestyle
-lines.linewidth
-lines.marker
-lines.markeredgecolor
-lines.markeredgewidth
-lines.markerfacecolor
-lines.markersize
-lines.scale_dashes
-lines.solid_capstyle
-lines.solid_joinstyle
-macosx.window_mode
-markers.fillstyle
-mathtext.bf
-mathtext.bfit
-mathtext.cal
-mathtext.default
-mathtext.fallback
-mathtext.fontset
-mathtext.it
-mathtext.rm
-mathtext.sf
-mathtext.tt
-patch.antialiased
-patch.edgecolor
-patch.facecolor
-patch.force_edgecolor
-patch.linewidth
-path.effects
-path.simplify
-path.simplify_threshold
-path.sketch
-path.snap
-pcolor.shading
-pcolormesh.snap
-pdf.compression
-pdf.fonttype
-pdf.inheritcolor
-pdf.use14corefonts
-pgf.preamble
-pgf.rcfonts
-pgf.texsystem
-polaraxes.grid
-ps.distiller.res
-ps.fonttype
-ps.papersize
-ps.useafm
-ps.usedistiller
-savefig.bbox
-savefig.directory
-savefig.dpi
-savefig.edgecolor
-savefig.facecolor
-savefig.format
-savefig.orientation
-savefig.pad_inches
-savefig.transparent
-scatter.edgecolors
-scatter.marker
-svg.fonttype
-svg.hashsalt
-svg.id
-svg.image_inline
-text.antialiased
-text.color
-text.hinting
-text.hinting_factor
-text.kerning_factor
-text.latex.preamble
-text.parse_math
-text.usetex
-timezone
-tk.window_focus
-toolbar
-webagg.address
-webagg.open_in_browser
-webagg.port
-webagg.port_retries
-xaxis.labellocation
-xtick.alignment
-xtick.bottom
-xtick.color
-xtick.direction
-xtick.labelbottom
-xtick.labelcolor
-xtick.labelsize
-xtick.labeltop
-xtick.major.bottom
-xtick.major.pad
-xtick.major.size
-xtick.major.top
-xtick.major.width
-xtick.minor.bottom
-xtick.minor.ndivs
-xtick.minor.pad
-xtick.minor.size
-xtick.minor.top
-xtick.minor.visible
-xtick.minor.width
-xtick.top
-yaxis.labellocation
-ytick.alignment
-ytick.color
-ytick.direction
-ytick.labelcolor
-ytick.labelleft
-ytick.labelright
-ytick.labelsize
-ytick.left
-ytick.major.left
-ytick.major.pad
-ytick.major.right
-ytick.major.size
-ytick.major.width
-ytick.minor.left
-ytick.minor.ndivs
-ytick.minor.pad
-ytick.minor.right
-ytick.minor.size
-ytick.minor.visible
-ytick.minor.width
-ytick.right
+_internal.classic_mode  # 内部经典模式标志
+agg.path.chunksize  # AGG渲染路径分块大小
+animation.bitrate  # 动画比特率(kbps)
+animation.codec  # 动画编解码器
+animation.convert_args  # 动画转换工具额外参数
+animation.convert_path  # 动画转换工具路径
+animation.embed_limit  # 嵌入HTML动画的大小限制(MB)
+animation.ffmpeg_args  # FFmpeg额外参数
+animation.ffmpeg_path  # FFmpeg可执行文件路径
+animation.frame_format  # 动画帧保存格式(png/jpeg)
+animation.html  # HTML动画渲染方式
+animation.writer  # 动画写入器类型
+axes.autolimit_mode  # 坐标轴自动范围计算模式
+axes.axisbelow  # 坐标轴线/网格绘制层级
+axes.edgecolor  # 坐标轴边框颜色
+axes.facecolor  # 坐标轴背景颜色
+axes.formatter.limits  # 科学计数法切换阈值范围
+axes.formatter.min_exponent  # 科学计数法最小指数值
+axes.formatter.offset_threshold  # 偏移量显示阈值
+axes.formatter.use_locale  # 是否使用本地化数字格式
+axes.formatter.use_mathtext  # 是否使用数学文本渲染
+axes.formatter.useoffset  # 是否自动使用偏移量标注
+axes.grid  # 是否显示坐标轴网格
+axes.grid.axis  # 网格线显示的轴向(x/y/both)
+axes.grid.which  # 网格线对应的刻度类型(major/minor/both)
+axes.labelcolor  # 坐标轴标签(轴名称)颜色
+axes.labelpad  # 坐标轴标签与轴线的间距(点)
+axes.labelsize  # 坐标轴标签（轴名称）的字体大小
+axes.labelweight  # 坐标轴标签(轴名称)字体粗细
+axes.linewidth  # 坐标轴线宽
+axes.prop_cycle  # 线条/标记属性循环配置
+axes.spines.bottom  # 是否显示底部脊线(spine)
+axes.spines.left  # 是否显示左侧脊线(spine)
+axes.spines.right  # 是否显示右侧脊线(spine)
+axes.spines.top  # 是否显示顶部脊线(spine)
+axes.titlecolor  # 坐标轴标题颜色
+axes.titlelocation  # 坐标轴标题位置(center/left/right)
+axes.titlepad  # 标题与坐标轴顶部的间距(点)
+axes.titlesize  # 坐标轴标题字体大小
+axes.titleweight  # 坐标轴标题字体粗细
+axes.titley  # 坐标轴标题的Y位置(手动设置)
+axes.unicode_minus  # 是否使用Unicode负号(－)
+axes.xmargin  # X轴数据两侧的留白比例
+axes.ymargin  # Y轴数据两侧的留白比例
+axes.zmargin  # Z轴数据两侧的留白比例
+axes3d.automargin  # 3D坐标轴自动留白
+axes3d.grid  # 3D坐标轴网格显示
+axes3d.mouserotationstyle  # 3D鼠标旋转交互样式
+axes3d.trackballborder  # 3D轨迹球边框颜色
+axes3d.trackballsize  # 3D轨迹球大小
+axes3d.xaxis.panecolor  # 3D X轴面板背景颜色
+axes3d.yaxis.panecolor  # 3D Y轴面板背景颜色
+axes3d.zaxis.panecolor  # 3D Z轴面板背景颜色
+backend  # 图形后端渲染器
+backend_fallback  # 后端回退策略
+boxplot.bootstrap  # 箱线图自助法(Bootstrap)采样次数
+boxplot.boxprops.color  # 箱线图箱体边框颜色
+boxplot.boxprops.linestyle  # 箱线图箱体边框线型
+boxplot.boxprops.linewidth  # 箱线图箱体边框线宽
+boxplot.capprops.color  # 箱线图须帽(cap)颜色
+boxplot.capprops.linestyle  # 箱线图须帽(cap)线型
+boxplot.capprops.linewidth  # 箱线图须帽(cap)线宽
+boxplot.flierprops.color  # 箱线图异常值(flier)颜色
+boxplot.flierprops.linestyle  # 箱线图异常值(flier)线型
+boxplot.flierprops.linewidth  # 箱线图异常值(flier)线宽
+boxplot.flierprops.marker  # 箱线图异常值(flier)标记样式
+boxplot.flierprops.markeredgecolor  # 箱线图异常值标记边缘颜色
+boxplot.flierprops.markeredgewidth  # 箱线图异常值标记边缘宽度
+boxplot.flierprops.markerfacecolor  # 箱线图异常值标记填充颜色
+boxplot.flierprops.markersize  # 箱线图异常值标记大小
+boxplot.meanline  # 箱线图是否显示均值线
+boxplot.meanprops.color  # 箱线图均值线颜色
+boxplot.meanprops.linestyle  # 箱线图均值线线型
+boxplot.meanprops.linewidth  # 箱线图均值线线宽
+boxplot.meanprops.marker  # 箱线图均值标记样式
+boxplot.meanprops.markeredgecolor  # 箱线图均值标记边缘颜色
+boxplot.meanprops.markerfacecolor  # 箱线图均值标记填充颜色
+boxplot.meanprops.markersize  # 箱线图均值标记大小
+boxplot.medianprops.color  # 箱线图中位线颜色
+boxplot.medianprops.linestyle  # 箱线图中位线线型
+boxplot.medianprops.linewidth  # 箱线图中位线线宽
+boxplot.notch  # 箱线图是否显示缺口(notch)
+boxplot.patchartist  # 箱线图箱体是否填充颜色
+boxplot.showbox  # 箱线图是否显示箱体
+boxplot.showcaps  # 箱线图是否显示须帽
+boxplot.showfliers  # 箱线图是否显示异常值
+boxplot.showmeans  # 箱线图是否显示均值标志
+boxplot.vertical  # 箱线图是否垂直绘制
+boxplot.whiskerprops.color  # 箱线图须线(whisker)颜色
+boxplot.whiskerprops.linestyle  # 箱线图须线(whisker)线型
+boxplot.whiskerprops.linewidth  # 箱线图须线(whisker)线宽
+boxplot.whiskers  # 箱线图须线范围计算方式
+contour.algorithm  # 等高线绘制算法(mpl2014/serial/threaded)
+contour.corner_mask  # 等高线角点掩码(处理不规则网格)
+contour.linewidth  # 等高线默认线宽
+contour.negative_linestyle  # 负值等高线线型
+date.autoformatter.day  # 日期格式化模板-日
+date.autoformatter.hour  # 日期格式化模板-时
+date.autoformatter.microsecond  # 日期格式化模板-微秒
+date.autoformatter.minute  # 日期格式化模板-分
+date.autoformatter.month  # 日期格式化模板-月
+date.autoformatter.second  # 日期格式化模板-秒
+date.autoformatter.year  # 日期格式化模板-年
+date.converter  # 日期转换器类
+date.epoch  # 日期纪元起点
+date.interval_multiples  # 日期间隔倍数自动选择
+docstring.hardcopy  # 文档字符串硬拷贝
+errorbar.capsize  # 误差棒端帽大小(点)
+figure.autolayout  # 是否自动调整子图布局
+figure.constrained_layout.h_pad  # 约束布局子图间水平最小填充
+figure.constrained_layout.hspace  # 约束布局子图水平间距比例
+figure.constrained_layout.use  # 是否使用约束布局引擎
+figure.constrained_layout.w_pad  # 约束布局子图间垂直最小填充
+figure.constrained_layout.wspace  # 约束布局子图垂直间距比例
+figure.dpi  # 图形分辨率(每英寸点数)
+figure.edgecolor  # 图形边缘背景色
+figure.facecolor  # 图形主体背景色
+figure.figsize  # 图形尺寸(宽×高,英寸)
+figure.frameon  # 是否绘制图形边框
+figure.hooks  # 图形钩子函数列表
+figure.labelsize  # 图形标签（子图编号等）的字体大小
+figure.labelweight  # 图形标签(子图编号)字体粗细
+figure.max_open_warning  # 最大打开图形数警告阈值
+figure.raise_window  # 绘制后是否弹出图形窗口
+figure.subplot.bottom  # 子图区域底部边距
+figure.subplot.hspace  # 子图间水平间距
+figure.subplot.left  # 子图区域左侧边距
+figure.subplot.right  # 子图区域右侧边距
+figure.subplot.top  # 子图区域顶部边距
+figure.subplot.wspace  # 子图间垂直间距
+figure.titlesize  # 图形总标题字体大小
+figure.titleweight  # 图形总标题字体粗细
+font.cursive  # 草书字体名称列表
+font.family  # 默认字体系列(sans-serif/serif/monospace等)
+font.fantasy  # 幻想体字体名称列表
+font.monospace  # 等宽字体名称列表
+font.sans-serif  # 无衬线字体名称列表
+font.serif  # 衬线字体名称列表
+font.size  # 默认字体大小(点)
+font.stretch  # 字体拉伸(condensed/expanded等)
+font.style  # 字体样式(normal/italic/oblique)
+font.variant  # 字体变体(normal/small-caps)
+font.weight  # 字体粗细(normal/bold等)
+grid.alpha  # 网格线透明度
+grid.color  # 网格线颜色
+grid.linestyle  # 网格线型
+grid.linewidth  # 网格线宽
+hatch.color  # 填充图案(hatch)颜色
+hatch.linewidth  # 填充图案(hatch)线宽
+hist.bins  # 直方图默认组数
+image.aspect  # 图像纵横比(auto/equal/数值)
+image.cmap  # 默认颜色映射(colormap)
+image.composite_image  # 是否合成合成图像
+image.interpolation  # 图像插值算法(nearest/bilinear等)
+image.interpolation_stage  # 图像插值应用阶段(data/rgba)
+image.lut  # 颜色查找表大小(颜色数)
+image.origin  # 图像原点位置(upper/lower)
+image.resample  # 是否对图像重采样
+interactive  # 是否启用交互模式
+keymap.back  # 后退视图快捷键
+keymap.copy  # 复制快捷键
+keymap.forward  # 前进视图快捷键
+keymap.fullscreen  # 全屏切换快捷键
+keymap.grid  # 网格切换快捷键
+keymap.grid_minor  # 次刻度网格切换快捷键
+keymap.help  # 帮助快捷键
+keymap.home  # 重置原始视图快捷键
+keymap.pan  # 平移模式快捷键
+keymap.quit  # 关闭图形快捷键
+keymap.quit_all  # 关闭所有图形快捷键
+keymap.save  # 保存图形快捷键
+keymap.xscale  # X轴线性/对数切换快捷键
+keymap.yscale  # Y轴线性/对数切换快捷键
+keymap.zoom  # 缩放模式快捷键
+legend.borderaxespad  # 图例框与坐标轴边框间距
+legend.borderpad  # 图例框内边距(字体大小倍数)
+legend.columnspacing  # 图例列间距(字体大小倍数)
+legend.edgecolor  # 图例边框颜色
+legend.facecolor  # 图例背景颜色
+legend.fancybox  # 是否使用圆角图例框
+legend.fontsize  # 图例字体大小
+legend.framealpha  # 图例框透明度
+legend.frameon  # 是否显示图例边框
+legend.handleheight  # 图例句柄高度
+legend.handlelength  # 图例句柄长度
+legend.handletextpad  # 图例句柄与文本间距
+legend.labelcolor  # 图例文本颜色
+legend.labelspacing  # 图例条目之间的垂直间距（字体大小倍数）
+legend.loc  # 图例位置(best/upper right等)
+legend.markerscale  # 图例标记相对原始标记的缩放比例
+legend.numpoints  # 图例中线条标记点数
+legend.scatterpoints  # 散点图图例默认点数
+legend.shadow  # 是否显示图例阴影
+legend.title_fontsize  # 图例标题字体大小
+lines.antialiased  # 线条是否抗锯齿
+lines.color  # 线条默认颜色
+lines.dash_capstyle  # 虚线端点样式(butt/round/projecting)
+lines.dash_joinstyle  # 虚线拐角样式(miter/round/bevel)
+lines.dashdot_pattern  # 虚-点线图案(on_off序列)
+lines.dashed_pattern  # 虚线图案(on_off序列)
+lines.dotted_pattern  # 点线图案(on_off序列)
+lines.linestyle  # 默认线型
+lines.linewidth  # 默认线宽
+lines.marker  # 默认标记样式
+lines.markeredgecolor  # 标记边缘颜色
+lines.markeredgewidth  # 标记边缘宽度
+lines.markerfacecolor  # 标记填充颜色
+lines.markersize  # 标记大小
+lines.scale_dashes  # 是否随线宽缩放虚线图案
+lines.solid_capstyle  # 实线端点样式(butt/round/projecting)
+lines.solid_joinstyle  # 实线拐角样式(miter/round/bevel)
+macosx.window_mode  # macOS窗口模式
+markers.fillstyle  # 标记填充样式(full/left/right/top/bottom/none)
+mathtext.bf  # 数学文本粗体字体
+mathtext.bfit  # 数学文本粗斜体字体
+mathtext.cal  # 数学文本手写体(calligraphy)字体
+mathtext.default  # 数学文本默认字体(rm/it/cal/tt等)
+mathtext.fallback  # 数学文本回退字体策略
+mathtext.fontset  # 数学文本字体集(dejavusans/stix/cm等)
+mathtext.it  # 数学文本斜体字体
+mathtext.rm  # 数学文本罗马(正体)字体
+mathtext.sf  # 数学文本无衬线字体
+mathtext.tt  # 数学文本打字机(等宽)字体
+patch.antialiased  # 图形块(patch)是否抗锯齿
+patch.edgecolor  # 图形块(patch)边框颜色
+patch.facecolor  # 图形块(patch)填充颜色
+patch.force_edgecolor  # 是否强制绘制图形块边框
+patch.linewidth  # 图形块(patch)边框线宽
+path.effects  # 路径特效列表
+path.simplify  # 是否自动简化路径
+path.simplify_threshold  # 路径简化阈值
+path.sketch  # 路径手绘草图效果参数(scale/length/randomness)
+path.snap  # 路径是否对齐像素网格
+pcolor.shading  # pcolor着色方式(flat/gouraud/auto)
+pcolormesh.snap  # pcolormesh像素对齐
+pdf.compression  # PDF压缩级别(0-9)
+pdf.fonttype  # PDF嵌入字体类型(3/42)
+pdf.inheritcolor  # PDF是否继承父容器颜色
+pdf.use14corefonts  # 是否使用PDF核心14种标准字体
+pgf.preamble  # PGF导言区自定义LaTeX代码
+pgf.rcfonts  # PGF是否使用matplotlib rc字体设置
+pgf.texsystem  # PGF使用的TeX引擎(pdflatex/xelatex/lualatex)
+polaraxes.grid  # 极坐标轴是否显示网格
+ps.distiller.res  # PostScript蒸馏器分辨率
+ps.fonttype  # PS嵌入字体类型(3/42)
+ps.papersize  # PS输出纸张大小
+ps.useafm  # PS是否使用AFM字体度量
+ps.usedistiller  # PS是否使用蒸馏器(ghostscript/xpdf/none)
+savefig.bbox  # 保存图形时边框处理方式(standard/tight)
+savefig.directory  # 保存图形默认目录
+savefig.dpi  # 保存图形分辨率(默认使用figure.dpi)
+savefig.edgecolor  # 保存图形边缘颜色
+savefig.facecolor  # 保存图形背景颜色
+savefig.format  # 保存图形默认格式(png/pdf/svg等)
+savefig.orientation  # 保存PDF图形方向(portrait/landscape)
+savefig.pad_inches  # 保存图形时内边距(英寸)
+savefig.transparent  # 保存图形是否透明背景
+scatter.edgecolors  # 散点图默认边框颜色
+scatter.marker  # 散点图默认标记样式
+svg.fonttype  # SVG字体类型(none/path/svgfont)
+svg.hashsalt  # SVG ID生成哈希盐值
+svg.id  # SVG元素ID前缀
+svg.image_inline  # SVG图片数据是否内联嵌入
+text.antialiased  # 文本是否抗锯齿
+text.color  # 文本默认颜色
+text.hinting  # 字体微调模式(native/auto/none)
+text.hinting_factor  # 字体微调强度(仅FreeType)
+text.kerning_factor  # 字距调整因子(0-100)
+text.latex.preamble  # LaTeX导言区自定义代码
+text.parse_math  # 是否自动解析数学表达式($...$)
+text.usetex  # 是否使用LaTeX渲染文本
+timezone  # 时区设置
+tk.window_focus  # Tk窗口是否置前
+toolbar  # 工具栏样式(toolbar2/none)
+webagg.address  # WebAGG服务器监听地址
+webagg.open_in_browser  # 是否自动在浏览器打开
+webagg.port  # WebAGG服务器端口
+webagg.port_retries  # WebAGG端口被占用时重试次数
+xaxis.labellocation  # X轴标签位置(center/left/right)
+xtick.alignment  # X轴刻度标签对齐方式(center/left/right)
+xtick.bottom  # 是否显示底部X轴刻度线
+xtick.color  # X轴刻度线颜色
+xtick.direction  # X轴刻度线方向(in/out/inout)
+xtick.labelbottom  # 是否显示底部X轴刻度标签
+xtick.labelcolor  # X轴刻度标签颜色
+xtick.labelsize  # X轴刻度标签（数值）的字体大小
+xtick.labeltop  # 是否显示顶部X轴刻度标签
+xtick.major.bottom  # 是否显示底部主刻度线
+xtick.major.pad  # 主刻度线与标签间距
+xtick.major.size  # 主刻度线长度
+xtick.major.top  # 是否显示顶部主刻度线
+xtick.major.width  # 主刻度线宽度
+xtick.minor.bottom  # 是否显示底部次刻度线
+xtick.minor.ndivs  # 主刻度间次刻度划分数
+xtick.minor.pad  # 次刻度线与标签间距
+xtick.minor.size  # 次刻度线长度
+xtick.minor.top  # 是否显示顶部次刻度线
+xtick.minor.visible  # 次刻度线是否可见
+xtick.minor.width  # 次刻度线宽度
+xtick.top  # 是否显示顶部X轴刻度线
+yaxis.labellocation  # Y轴标签位置(center/top/bottom)
+ytick.alignment  # Y轴刻度标签对齐方式(center/top/bottom)
+ytick.color  # Y轴刻度线颜色
+ytick.direction  # Y轴刻度线方向(in/out/inout)
+ytick.labelcolor  # Y轴刻度标签颜色
+ytick.labelleft  # 是否显示左侧Y轴刻度标签
+ytick.labelright  # 是否显示右侧Y轴刻度标签
+ytick.labelsize  # Y轴刻度标签（数值）的字体大小
+ytick.left  # 是否显示左侧Y轴刻度线
+ytick.major.left  # 是否显示左侧主刻度线
+ytick.major.pad  # 主刻度线与标签间距
+ytick.major.right  # 是否显示右侧主刻度线
+ytick.major.size  # 主刻度线长度
+ytick.major.width  # 主刻度线宽度
+ytick.minor.left  # 是否显示左侧次刻度线
+ytick.minor.ndivs  # 主刻度间次刻度划分数
+ytick.minor.pad  # 次刻度线与标签间距
+ytick.minor.right  # 是否显示右侧次刻度线
+ytick.minor.size  # 次刻度线长度
+ytick.minor.visible  # 次刻度线是否可见
+ytick.minor.width  # 次刻度线宽度
+ytick.right  # 是否显示右侧Y轴刻度线
 See also
 The matplotlibrc file
 ```
