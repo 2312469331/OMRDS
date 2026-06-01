@@ -44,6 +44,45 @@ DESIGN_VARS = {
     "背面厚度":          (1.5,  5.0, "mm"),
 }
 
+input_variables = [
+    {"name": "前面厚度", "lower": 1.5, "upper": 7.0, "unit": "mm", "description": "前面壁厚"},
+    {"name": "加强筋椭圆区域大半径", "lower": 50.0, "upper": 165.0, "unit": "mm", "description": "椭圆区域加强筋大半径"},
+    {"name": "加强筋椭圆区域小半径", "lower": 50.0, "upper": 130.0, "unit": "mm", "description": "椭圆区域加强筋小半径"},
+    {"name": "壁厚", "lower": 1.5, "upper": 5.0, "unit": "mm", "description": "侧面壁厚"},
+    {"name": "底部加强筋高度", "lower": 1.0, "upper": 4.0, "unit": "mm", "description": "底部加强筋高度"},
+    {"name": "底部横向加强筋宽度", "lower": 2.0, "upper": 30.0, "unit": "mm", "description": "底部横向加强筋宽度"},
+    {"name": "底部横向加强筋空隙", "lower": 4.0, "upper": 30.0, "unit": "mm", "description": "底部横向加强筋空隙"},
+    {"name": "底部纵向加强筋宽度", "lower": 2.0, "upper": 30.0, "unit": "mm", "description": "底部纵向加强筋宽度"},
+    {"name": "底部纵向加强筋空隙", "lower": 4.0, "upper": 30.0, "unit": "mm", "description": "底部纵向加强筋空隙"},
+    {"name": "底面厚度", "lower": 1.5, "upper": 5.0, "unit": "mm", "description": "底面厚度"},
+    {"name": "拔模角度", "lower": 1.0, "upper": 5.0, "unit": "deg", "description": "拔模角度"},
+    {"name": "背面厚度", "lower": 1.5, "upper": 5.0, "unit": "mm", "description": "背面壁厚"},
+]
+output_variables = [
+    {
+        "name": "mass_kg",
+        "unit": "kg",
+        "description": "质量"
+    },
+    {
+        "name": "max_deform_value",
+        "unit": "m",
+        "description": "最大变形"
+    },
+    {
+        "name": "max_stress_value",
+        "unit": "Pa",
+        "description": "最大应力"
+    }
+]
+constraint = {
+    "name": "max_stress_value",
+    "limit": 20e6,
+    "unit": "Pa",
+    "type": "<="  # 小于等于限制
+}
+objective_names = ["mass_kg", "max_deform_value"]
+
 # ========== ANSYS Mechanical 配置 ==========
 ANSYS_VERSION = "251"          # ANSYS 版本号
 MECHANICAL_WORKERS = 4         # 并行实例数（受许可证限制）

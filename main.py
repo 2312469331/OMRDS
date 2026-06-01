@@ -4,9 +4,9 @@ import threading
 import time
 import subprocess
 from apis.doe_api import run_doe_batch
-from config import DOE_SAMPLES, ADAPTIVE_POINTS_PER_ITER, ADAPTIVE_MAX_ITER, RESULT_CSV, INFILL_STRATEGY, TIMING_ENABLED
+from config import DOE_SAMPLES, RESULT_CSV, INFILL_STRATEGY
 from utils.logger import setup_logger
-from utils.timer import timer_manager, time_context, time_it
+from utils.timer import timer_manager, time_context
 from mechanical.simulator import init_pool, shutdown_pool
 from sampling.surrogate_training import SurrogateModel
 import numpy as np
@@ -55,16 +55,6 @@ def main():
                 
                 # 等待日志服务器启动
                 time.sleep(0.5)
-                
-                # 先执行NX服务启动脚本（单独开一个shell窗口）
-                logger.info("正在启动NX服务...")
-                # try:
-                #     # 使用start命令在新窗口中执行批处理文件
-                #     subprocess.run(["start", "", r"nx_integration\start_nx_service.bat"], shell=True)
-                #     logger.info("NX服务启动脚本已在新窗口执行")
-                # except Exception as e:
-                #     logger.error(f"NX服务启动失败: {e}")
-                #     return
                 
                 # 程序开始时可以选择立即初始化（也可以不写，等第一次仿真时自动初始化）
                 # init_pool()

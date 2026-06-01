@@ -1,0 +1,9 @@
+{
+  "best_nu": 3.034441853748633,
+  "best_avg_r2": 0.9286944697207127,
+  "search_range": [
+    2.0,
+    4.0
+  ],
+  "method": "黄金分割搜索 (Golden-Section Search)"
+}

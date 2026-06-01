@@ -36,12 +36,16 @@ GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
 
 class SurrogateModel:
     def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
-                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=2.0):
+                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=2.0, auto_reduction=True, nu=3):
         self.scaler_X = StandardScaler()
         self.scaler_y_dict = {}
         self.models = {}
         self.target_names = None
         self.feature_names = None
+        self.input_names = None       # 输入变量名（特征名）→ 列表
+        self.output_names = None      # 输出变量名（所有输出）→ 列表
+        self.output_models = {}       # 输出 -> 模型 的字典
+
         self.save_dir = save_dir
         self.dpi = dpi
         self.formats = formats
@@ -52,6 +56,8 @@ class SurrogateModel:
         self._pre_reduction_importance = {}  # 降维前的原始维度重要性
         self.gap_min_ratio = gap_min_ratio
         self.lml_tol = lml_tol
+        self.auto_reduction = auto_reduction  # 是否启用自动降维
+        self.nu = nu  # Matern核的平滑度参数（2到5之间，越大越平滑）
 
     def _patch_missing_attributes(self):
         if not hasattr(self, 'point_size'):
@@ -128,18 +134,16 @@ class SurrogateModel:
         """统一提取 y 的第 i 列，兼容 DataFrame 和 ndarray。"""
         return y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
 
-    @staticmethod
-    def _build_kernel(length_scale, noise_level=0.1):
-        """构造统一的 C * Matern + WhiteKernel 内核。"""
+    def _build_kernel(self, length_scale, noise_level=0.1):
         ls = np.asarray(length_scale, dtype=float)
         n = len(ls)
-        return C(1.0, (1e-4, 1e4)) * Matern(
+        return C(1.0,(1e-3, 1e3)) * Matern(
             length_scale=ls,
             length_scale_bounds=[(LS_LOWER, LS_UPPER)] * n,
-            nu=2.5
+            nu=self.nu
         ) + WhiteKernel(
             noise_level=noise_level,
-            noise_level_bounds=(1e-5, 1e1)
+            noise_level_bounds=(1e-5, 1e5)     # 收紧：归一化后 y 方差≈1
         )
 
     def _ard_reduce(self, name, X_scaled, y_scaled, n_dim, initial_ls, initial_model, initial_lml, alpha_val):
@@ -332,7 +336,7 @@ class SurrogateModel:
             gp = GaussianProcessRegressor(
                 kernel=kernel,
                 alpha=alpha_val,
-                n_restarts_optimizer=20,
+                n_restarts_optimizer=1,
                 random_state=42
             )
 
@@ -378,7 +382,7 @@ class SurrogateModel:
                 self._pre_reduction_importance[name] = final_lengths
 
             # ★★★ 动态ARD 自动降维 ★★★
-            if isinstance(final_lengths, np.ndarray):
+            if self.auto_reduction and isinstance(final_lengths, np.ndarray):
                 irrelevant_dims = irrelevant  # 复用上面诊断代码已计算的结果
                 n_irrelevant = len(irrelevant_dims)
 

@@ -542,7 +542,8 @@ def plot_pareto_front(all_results, objective_vars, stress_limit, iteration,
 def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
                          F_pareto_pred=None, stress_values_pred=None,
                          save_dir="./pareto_plots", show_plot=False,
-                         config: PlotConfig = None, width_ratio: str = '1/2'):
+                         config: PlotConfig = None, width_ratio: str = '1/2',
+                         model_name: str = None):
     """
     合并绘制真实帕累托前沿和预测帕累托前沿
     
@@ -556,6 +557,7 @@ def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
         save_dir: 保存目录
         show_plot: 是否显示图形
         config: PlotConfig 配置对象
+        model_name: 模型名称，用于文件命名前缀
     """
     from utils.logger import setup_logger
     logger = setup_logger("visualization")
@@ -663,7 +665,9 @@ def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
         ax.set_xlim(x_min - x_pad, x_max + x_pad)
         ax.set_ylim(y_min - y_pad, y_max + y_pad)
     
-    base_name = f'combined_pareto_iter{iteration}'
+    base_name = f'combined_pareto_iter{iteration}' if iteration > 0 else 'combined_pareto_initial'
+    if model_name:
+        base_name = f'{model_name}_{base_name}'
     config.save_figure(plt.gcf(), base_name)
     
     if show_plot:
@@ -674,7 +678,7 @@ def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
 def plot_predicted_pareto(F_pareto, iteration, save_dir="./pareto_plots",
                           title=None, show_plot=False, stress_values=None, 
                           stress_limit=20e6, config: PlotConfig = None,
-                          width_ratio: str = '1'):
+                          width_ratio: str = '1', model_name=None):
     """
     绘制真实物理值帕累托前沿
     
@@ -688,6 +692,7 @@ def plot_predicted_pareto(F_pareto, iteration, save_dir="./pareto_plots",
         stress_limit: 应力限制
         config: PlotConfig 配置对象
         width_ratio: 页面宽度比例，如 '1', '1/2', '1/3'
+        model_name: 模型名称，用于文件名区分
     """
     from utils.logger import setup_logger
     logger = setup_logger("visualization")
@@ -758,7 +763,11 @@ def plot_predicted_pareto(F_pareto, iteration, save_dir="./pareto_plots",
     ax.set_xlim(x_min - x_pad, x_max + x_pad)
     ax.set_ylim(y_min - y_pad, y_max + y_pad)
     
-    base_name = f'predicted_pareto_iter{iteration}'
+    # 根据模型名称生成不同的文件名
+    if model_name:
+        base_name = f'predicted_pareto_{model_name.lower()}_iter{iteration}' if iteration > 0 else f'predicted_pareto_{model_name.lower()}_initial'
+    else:
+        base_name = f'predicted_pareto_iter{iteration}' if iteration > 0 else 'predicted_pareto_initial'
     config.save_figure(fig, base_name)
     
     if show_plot:
