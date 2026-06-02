@@ -51,6 +51,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.metrics import r2_score, mean_squared_error
 
+
+
 # === 导入 plot_config 配置 ===
 try:
     from plot_config import PlotConfig
@@ -74,6 +76,7 @@ except ImportError:
 
 # 添加项目路径（从 utils 目录上溯到 src 目录）
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 # ========================================
 # 全局配置变量（可根据需要修改）
@@ -99,6 +102,71 @@ SHOW_PLOTS = False  # 是否显示图表
 OUTPUT_DIR = './output'  # 输出目录
 SAVE_RESULTS = True  # 是否保存结果
 VERBOSE = True  # 是否输出详细信息
+
+
+
+# 包装成与 evaluate_model 兼容的接口
+class WrappedPredictor:
+    def __init__(self, inner_model, feature_names):
+        self.inner_model = inner_model
+        self.feature_names = feature_names  # 保存训练时的列名
+    
+    def predict(self, X):
+        # 确保预测时的列名与训练时一致
+        if hasattr(X, 'columns'):
+            X = X[self.feature_names]  # 使用训练时的列名顺序
+            return self.inner_model.predict(X)  # 传递 DataFrame 而不是 numpy 数组
+        else:
+            return self.inner_model.predict(X)
+        
+
+# Create model wrapper that mimics SurrogateModel interface
+class ModelWrapper:
+    def __init__(self, predictors, model_name,design_vars):
+        self.predictors = predictors
+        self.design_vars = design_vars
+        self.model_name = model_name
+        # SurrogateProblem expects a 'models' attribute
+        self.models = {'mass_kg': None, 'max_deform_value': None, 'max_stress_value': None}
+        # Timing statistics
+        self.total_predict_time = 0.0
+        self.predict_count = 0
+    
+    def predict(self, X):
+        import time
+        start_time = time.time()
+        
+        results = {}
+        n_samples = X.shape[0] if hasattr(X, 'shape') else len(X)
+        
+        if hasattr(self.predictors, 'predict'):
+            # Kriging model
+            pred_result = self.predictors.predict(X)
+            for name in ['mass_kg', 'max_deform_value', 'max_stress_value']:
+                if name in pred_result:
+                    results[name] = pred_result[name]
+        else:
+            # AutoGluon/TabPFN models
+            X_df = pd.DataFrame(X, columns=self.design_vars)
+            for name in ['mass_kg', 'max_deform_value', 'max_stress_value']:
+                if name in self.predictors:
+                    pred = self.predictors[name].predict(X_df)
+                    # Handle both pandas.Series and numpy.ndarray
+                    if hasattr(pred, 'values'):
+                        results[name] = (pred.values, np.zeros_like(pred.values))
+                    else:
+                        results[name] = (pred, np.zeros_like(pred))
+        
+        elapsed = time.time() - start_time
+        self.total_predict_time += elapsed
+        self.predict_count += 1
+        
+        print(f"  [{self.model_name}] Predict {n_samples} samples: {elapsed:.4f}s "
+                f"(avg: {self.total_predict_time/self.predict_count:.4f}s)")
+        
+        return results
+    
+
 def load_data(data_file="results_doe.csv"):
     """Load training and testing data
     
@@ -175,7 +243,7 @@ def train_kriging(X_train, y_train, design_vars, target_vars):
     print("\n=== 开始训练 Kriging 模型 ===")
     start_time = time.time()
     
-    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=False,input_variables=input_variables,output_variables=output_variables)
+    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=True,input_variables=input_variables,output_variables=output_variables)
     model.fit(X_train, y_train)
     
     # 生成 ARD 特征重要性热力图
@@ -219,19 +287,7 @@ def train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars):
 
         train_times[target] = time.time() - start_time
 
-        # 包装成与 evaluate_model 兼容的接口
-        class WrappedPredictor:
-            def __init__(self, inner_model, feature_names):
-                self.inner_model = inner_model
-                self.feature_names = feature_names  # 保存训练时的列名
-            
-            def predict(self, X):
-                # 确保预测时的列名与训练时一致
-                if hasattr(X, 'columns'):
-                    X = X[self.feature_names]  # 使用训练时的列名顺序
-                    return self.inner_model.predict(X)  # 传递 DataFrame 而不是 numpy 数组
-                else:
-                    return self.inner_model.predict(X)
+
 
         predictors[target] = WrappedPredictor(model, X_train.columns.tolist())
         leaderboards[target] = pd.DataFrame()  # 空 leaderboard，不影响主流程
@@ -280,7 +336,7 @@ def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='defau
 
         predictor = TabularPredictor(
             label=target,
-            eval_metric='root_mean_squared_error',
+            eval_metric='r2',  
             path=f'./autogluon_models/{target}',
         ).fit(train_data=train_data,presets='good_quality', num_gpus=1)
         train_times[target] = time.time() - start_time
@@ -904,52 +960,9 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
                 
             print(f"\nGenerating Pareto front for {model_name} model...")
             
-            # Create model wrapper that mimics SurrogateModel interface
-            class ModelWrapper:
-                def __init__(self, predictors, model_name):
-                    self.predictors = predictors
-                    self.model_name = model_name
-                    # SurrogateProblem expects a 'models' attribute
-                    self.models = {'mass_kg': None, 'max_deform_value': None, 'max_stress_value': None}
-                    # Timing statistics
-                    self.total_predict_time = 0.0
-                    self.predict_count = 0
-                
-                def predict(self, X):
-                    import time
-                    start_time = time.time()
-                    
-                    results = {}
-                    n_samples = X.shape[0] if hasattr(X, 'shape') else len(X)
-                    
-                    if hasattr(self.predictors, 'predict'):
-                        # Kriging model
-                        pred_result = self.predictors.predict(X)
-                        for name in ['mass_kg', 'max_deform_value', 'max_stress_value']:
-                            if name in pred_result:
-                                results[name] = pred_result[name]
-                    else:
-                        # AutoGluon/TabPFN models
-                        X_df = pd.DataFrame(X, columns=design_vars)
-                        for name in ['mass_kg', 'max_deform_value', 'max_stress_value']:
-                            if name in self.predictors:
-                                pred = self.predictors[name].predict(X_df)
-                                # Handle both pandas.Series and numpy.ndarray
-                                if hasattr(pred, 'values'):
-                                    results[name] = (pred.values, np.zeros_like(pred.values))
-                                else:
-                                    results[name] = (pred, np.zeros_like(pred))
-                    
-                    elapsed = time.time() - start_time
-                    self.total_predict_time += elapsed
-                    self.predict_count += 1
-                    
-                    print(f"  [{self.model_name}] Predict {n_samples} samples: {elapsed:.4f}s "
-                          f"(avg: {self.total_predict_time/self.predict_count:.4f}s)")
-                    
-                    return results
+
             
-            wrapped_model = ModelWrapper(model, model_name)
+            wrapped_model = ModelWrapper(model, model_name,design_vars=design_vars)
             
             # 使用 NSGA2 优化器生成 Pareto 前沿
             try:
@@ -1044,6 +1057,8 @@ def main():
 
     # 2. 训练 Kriging 模型
     kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
+    # 5. 评估 Kriging 模型
+    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
     
     # 3. 训练 AutoGluon 模型（传统模型）
     autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
@@ -1079,9 +1094,7 @@ def main():
         json.dump(timing_data, f, indent=4, ensure_ascii=False)
 
     print("训练时间已保存至 ./data/training_times.json")
-    # 5. 评估 Kriging 模型
-    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
-    
+
     # 6. 评估 AutoGluon 模型
     autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
     

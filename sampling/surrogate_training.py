@@ -33,9 +33,15 @@ LS_UPPER = 1e5           # length_scale 上限
 GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
 # LS_WALL_THRESHOLD 删掉，不再需要
 
+# GaussianProcessRegressor 全局参数
+GP_N_RESTARTS_OPTIMIZER_MAIN = 3      # 主训练时优化器重启次数
+GP_N_RESTARTS_OPTIMIZER_ARD_ALL = 3   # ARD降维全部剔除策略重启次数
+GP_N_RESTARTS_OPTIMIZER_ARD_ONE = 3    # ARD降维逐个剔除策略重启次数
+GP_RANDOM_STATE = 42                   # 随机种子，确保结果可复现
+
 class SurrogateModel:
     def __init__(self, input_variables, output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
-                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=2.0, auto_reduction=True, nu=3):
+                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=5.0, auto_reduction=True, nu=2.5):
         self.scaler_X = StandardScaler()
         self.scaler_y_dict = {}
         self.models = {}
@@ -43,7 +49,7 @@ class SurrogateModel:
         self.output_variables = output_variables
         self.input_names = [var['name'] for var in input_variables]
         self.output_names = [var['name'] for var in output_variables]
-              # 输出变量名（所有输出）→ 列表
+        # 输出变量名（所有输出）→ 列表
 
         self.save_dir = save_dir
         self.dpi = dpi
@@ -133,7 +139,7 @@ class SurrogateModel:
         """统一提取 y 的第 i 列，兼容 DataFrame 和 ndarray。"""
         return y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
 
-    def _build_kernel(self, length_scale, noise_level=0.1):
+    def _build_kernel(self, length_scale, noise_level=1):
         ls = np.asarray(length_scale, dtype=float)
         n = len(ls)
         return C(1.0,(1e-3, 1e3)) * Matern(
@@ -187,8 +193,8 @@ class SurrogateModel:
                 gp_new = GaussianProcessRegressor(
                     kernel=new_kernel,
                     alpha=alpha_val,
-                    n_restarts_optimizer=20,
-                    random_state=42
+                    n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_ARD_ALL,
+                    random_state=GP_RANDOM_STATE
                 )
                 gp_new.fit(X_active, y_scaled)
 
@@ -247,8 +253,8 @@ class SurrogateModel:
                         gp_one = GaussianProcessRegressor(
                             kernel=kern_one,
                             alpha=alpha_val,
-                            n_restarts_optimizer=20,
-                            random_state=42
+                            n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_ARD_ONE,
+                            random_state=GP_RANDOM_STATE
                         )
                         gp_one.fit(X_one, y_scaled)
 
@@ -358,8 +364,8 @@ class SurrogateModel:
             gp = GaussianProcessRegressor(
                 kernel=kernel,
                 alpha=alpha_val,
-                n_restarts_optimizer=1,
-                random_state=42
+                n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_MAIN,
+                random_state=GP_RANDOM_STATE
             )
 
             start_time = time.time()
@@ -454,6 +460,29 @@ class SurrogateModel:
                     imp[orig_idx] = 1.0 / (lengths_reduced[j] + 1e-12)
         return imp
 
+
+    def _extract_length_scale(self, kernel_obj):
+        params = kernel_obj.get_params()
+        if 'length_scale' in params and isinstance(params['length_scale'], np.ndarray):
+            return params['length_scale']
+        for key, val in sorted(params.items()):
+            if hasattr(val, 'get_params') and key != 'kernel':
+                result = self._extract_length_scale(val)
+                if result is not None:
+                    return result
+        return None
+
+    def _extract_noise_level(self, kernel_obj):
+        from sklearn.gaussian_process.kernels import WhiteKernel as _WK
+        if isinstance(kernel_obj, _WK):
+            return kernel_obj.noise_level
+        params = kernel_obj.get_params()
+        for key, val in sorted(params.items()):
+            if hasattr(val, 'get_params') and key != 'kernel':
+                result = self._extract_noise_level(val)
+                if result is not None:
+                    return result
+        return None
     def _cross_validate(self, X_arr, y, cv=5):
         """交叉验证（报告用）。
 
@@ -508,28 +537,6 @@ class SurrogateModel:
             logger.info(f"[CV] {name}: R²={mean_r2:.4f}±{np.std(r2_list):.4f}, "
                  f"RMSE={np.mean(rmse_list):.2f}, MAE={np.mean(mae_list):.2f}")
 
-    def _extract_length_scale(self, kernel_obj):
-        params = kernel_obj.get_params()
-        if 'length_scale' in params and isinstance(params['length_scale'], np.ndarray):
-            return params['length_scale']
-        for key, val in sorted(params.items()):
-            if hasattr(val, 'get_params') and key != 'kernel':
-                result = self._extract_length_scale(val)
-                if result is not None:
-                    return result
-        return None
-
-    def _extract_noise_level(self, kernel_obj):
-        from sklearn.gaussian_process.kernels import WhiteKernel as _WK
-        if isinstance(kernel_obj, _WK):
-            return kernel_obj.noise_level
-        params = kernel_obj.get_params()
-        for key, val in sorted(params.items()):
-            if hasattr(val, 'get_params') and key != 'kernel':
-                result = self._extract_noise_level(val)
-                if result is not None:
-                    return result
-        return None
 
 
     # ===================== 诊断图 =====================
