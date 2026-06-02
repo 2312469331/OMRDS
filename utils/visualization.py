@@ -539,21 +539,21 @@ def plot_pareto_front(all_results, objective_vars, stress_limit, iteration,
     plt.close()
 
 
-def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
-                         F_pareto_pred=None, stress_values_pred=None,
+def plot_combined_pareto(all_results, objective_vars, constraints, iteration,
+                         F_pareto_pred=None, G_pareto_pred=None,
                          save_dir="./pareto_plots", show_plot=False,
                          config: PlotConfig = None, width_ratio: str = '1/2',
                          model_name: str = None):
     """
-    合并绘制真实帕累托前沿和预测帕累托前沿
-    
+    合并绘制真实帕累托前沿和预测帕累托前沿，支持多约束自动提取应力（若有）。
+
     Args:
-        all_results: 真实仿真结果数据
-        objective_vars: 目标变量名列表
-        stress_limit: 应力约束上限
+        all_results: 真实仿真结果数据 (DataFrame)
+        objective_vars: 目标变量名列表，假设前两个用于二维绘图
+        constraints: 约束列表，每个元素包含 name, limit, type 等
         iteration: 当前迭代轮次
-        F_pareto_pred: 预测的帕累托前沿目标值
-        stress_values_pred: 预测的应力值数组
+        F_pareto_pred: 预测的帕累托前沿目标值，形状 (n_points, len(objective_vars))
+        G_pareto_pred: 预测的约束值（物理单位），形状 (n_points, len(constraints))
         save_dir: 保存目录
         show_plot: 是否显示图形
         config: PlotConfig 配置对象
@@ -568,95 +568,133 @@ def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
     config.save_dir = save_dir
     os.makedirs(config.save_dir, exist_ok=True)
     
-    feasible = all_results[(all_results['success'] == True) & 
-                           (all_results['max_stress_value'] <= stress_limit)].copy()
+    # 提取应力约束信息（如果有）
+    stress_limit = None
+    stress_col = None
+    for con in constraints:
+        if con['name'] == 'max_stress_value':
+            stress_limit = con['limit']
+            stress_col = con['name']
+            break
     
+    # 真实数据的可行点筛选：成功 + 所有约束满足
+    feasible_mask = all_results['success'] == True
+    for con in constraints:
+        col = con['name']
+        limit = con['limit']
+        feasible_mask &= (all_results[col] <= limit)   # 假设所有约束为 <=
+    feasible = all_results[feasible_mask].copy()
+    
+    # 获取二维目标变量名称
+    obj_x = objective_vars[0]
+    obj_y = objective_vars[1]
+    
+    # 提取真实可行点的 Pareto 前沿
     pareto_points_real = None
     non_pareto = None
-    
     if not feasible.empty:
-        costs = feasible[objective_vars].values
+        costs = feasible[[obj_x, obj_y]].values
         pareto_mask = _is_pareto_efficient(costs)
         pareto_points_real = feasible[pareto_mask]
         non_pareto = feasible[~pareto_mask]
     
+    # 开始绘图
     plt.figure(figsize=config.get_figure_size(width_ratio, aspect_ratio=1.4), facecolor='none')
     ax = plt.gca()
     ax.set_facecolor('none')
-    
+    # 在函数开头定义中文映射（或从配置读取）
+    name_map = {
+        'mass_kg': '质量',
+        'max_deform_value': '变形'
+    }
+    # 真实数据绘图
     if not feasible.empty:
-        ax.scatter(non_pareto['mass_kg'], non_pareto['max_deform_value'], 
-                   s=config.get_scatter_size(width_ratio), c="#796262", edgecolors='#a0a0a0', linewidths=0.3, 
+        ax.scatter(non_pareto[obj_x], non_pareto[obj_y],
+                   s=config.get_scatter_size(width_ratio), c="#796262", edgecolors='#a0a0a0', linewidths=0.3,
                    label='可行非前沿点(真实)', alpha=0.7)
-        ax.scatter(pareto_points_real['mass_kg'], pareto_points_real['max_deform_value'], 
-                   s=config.get_scatter_size(width_ratio), c='#e74c3c', edgecolors='k', linewidths=0.3, 
+        ax.scatter(pareto_points_real[obj_x], pareto_points_real[obj_y],
+                   s=config.get_scatter_size(width_ratio), c='#e74c3c', edgecolors='k', linewidths=0.3,
                    label='帕累托前沿(真实)', zorder=3)
         
-        best_mass = feasible.loc[feasible['mass_kg'].idxmin()]
-        ax.scatter(best_mass['mass_kg'], best_mass['max_deform_value'], 
-                   marker='*', s=config.get_scatter_size(width_ratio) * 4, c='#f1c40f', edgecolors='black', 
-                   linewidths=0.3, label='最小质量点(真实)', zorder=5)
-        
-        best_deform = feasible.loc[feasible['max_deform_value'].idxmin()]
-        ax.scatter(best_deform['mass_kg'], best_deform['max_deform_value'], 
-                   marker='^', s=config.get_scatter_size(width_ratio) * 3, c='#2ecc71', edgecolors='black', 
-                   linewidths=0.3, label='最小变形点(真实)', zorder=5)
+        best_mass = feasible.loc[feasible[obj_x].idxmin()]
+        ax.scatter(best_mass[obj_x], best_mass[obj_y],
+                marker='*', s=config.get_scatter_size(width_ratio) * 4, c='#f1c40f', edgecolors='black',
+                linewidths=0.3, label=f"最小{name_map.get(obj_x, obj_x)}点(真实)", zorder=5)
+
+        best_deform = feasible.loc[feasible[obj_y].idxmin()]
+        ax.scatter(best_deform[obj_x], best_deform[obj_y],
+                marker='^', s=config.get_scatter_size(width_ratio) * 3, c='#2ecc71', edgecolors='black',
+                linewidths=0.3, label=f"最小{name_map.get(obj_y, obj_y)}点(真实)", zorder=5)
     else:
         logger.warning(f"Iteration {iteration}: 没有真实可行点")
     
+    # 预测前沿绘图
     if F_pareto_pred is not None and len(F_pareto_pred) > 0:
         x_pred = F_pareto_pred[:, 0]
         y_pred = F_pareto_pred[:, 1]
         
-        has_stress = stress_values_pred is not None and len(stress_values_pred) == len(F_pareto_pred)
-        if has_stress:
-            over_limit_mask = stress_values_pred > stress_limit
-            feasible_mask = ~over_limit_mask
-            
-            if feasible_mask.sum() > 0:
-                ax.scatter(x_pred[feasible_mask], y_pred[feasible_mask], 
-                           s=config.get_scatter_size(width_ratio), c='none', edgecolors='#3498db', linewidth=0.5,
-                           label=f'预测前沿(可行, ≤{stress_limit/1e6:.0f}MPa)', zorder=4)
-            
-            if over_limit_mask.sum() > 0:
-                ax.scatter(x_pred[over_limit_mask], y_pred[over_limit_mask], 
-                           s=config.get_scatter_size(width_ratio), c='none', edgecolors='#e67e22', marker='^', linewidth=0.5,
-                           label=f'预测前沿(超限, >{stress_limit/1e6:.0f}MPa)', zorder=4)
+        # 如果有约束预测值且找到了应力约束，则根据应力值着色
+        if G_pareto_pred is not None and stress_limit is not None:
+            # 找到应力约束在 G_pareto_pred 中的列索引
+            stress_idx = None
+            for i, con in enumerate(constraints):
+                if con['name'] == 'max_stress_value':
+                    stress_idx = i
+                    break
+            if stress_idx is not None:
+                stress_pred = G_pareto_pred[:, stress_idx]
+                over_limit_mask = stress_pred > stress_limit
+                feasible_mask_pred = ~over_limit_mask
+            else:
+                # 没找到应力约束，默认全部视为可行
+                feasible_mask_pred = np.ones(len(x_pred), dtype=bool)
+                over_limit_mask = np.zeros(len(x_pred), dtype=bool)
         else:
-            ax.scatter(x_pred, y_pred, 
-                       s=config.get_scatter_size(width_ratio), c='none', edgecolors='#3498db', linewidth=0.5,
-                       label='预测前沿', zorder=4)
+            # 没有约束预测值，默认全部视为可行
+            feasible_mask_pred = np.ones(len(x_pred), dtype=bool)
+            over_limit_mask = np.zeros(len(x_pred), dtype=bool)
         
+        if feasible_mask_pred.sum() > 0:
+            ax.scatter(x_pred[feasible_mask_pred], y_pred[feasible_mask_pred],
+                       s=config.get_scatter_size(width_ratio), c='none', edgecolors='#3498db', linewidth=0.5,
+                       label=f'预测前沿(可行, ≤{stress_limit/1e6:.0f}MPa)' if stress_limit else '预测前沿(可行)',
+                       zorder=4)
+        
+        if over_limit_mask.sum() > 0 and stress_limit is not None:
+            ax.scatter(x_pred[over_limit_mask], y_pred[over_limit_mask],
+                       s=config.get_scatter_size(width_ratio), c='none', edgecolors='#e67e22', marker='^', linewidth=0.5,
+                       label=f'预测前沿(超限, >{stress_limit/1e6:.0f}MPa)', zorder=4)
+        
+        # 找出预测前沿中归一化距离最近的点（最优折衷）
         current_min = F_pareto_pred.min(axis=0)
         current_max = F_pareto_pred.max(axis=0)
         range_diff = current_max - current_min + 1e-10
         F_equal = (F_pareto_pred - current_min) / range_diff
         distances = np.linalg.norm(F_equal, axis=1)
         min_idx = np.argmin(distances)
-        ax.scatter(x_pred[min_idx], y_pred[min_idx], 
-                   marker='D', s=config.get_scatter_size(width_ratio) * 2, c='#9b59b6', edgecolors='black', 
+        ax.scatter(x_pred[min_idx], y_pred[min_idx],
+                   marker='D', s=config.get_scatter_size(width_ratio) * 2, c='#9b59b6', edgecolors='black',
                    linewidths=0.1, label=f'预测最优(归一化最近)', zorder=6)
     
+    # 轴标签（可以加入单位，需要从 input/output 配置获取，这里简化）
     ax.set_xlabel('质量 (kg)')
     ax.set_ylabel('最大变形 (m)')
     
-    # 应用显示设置
     display_settings = config.apply_display_settings(ax)
-    
     if display_settings['show_title']:
         ax.set_title(f'帕累托前沿对比 – 第 {iteration} 轮')
     if display_settings['show_legend']:
         ax.legend(loc='upper right')
     
+    # 自动调整坐标轴范围
     all_x = []
     all_y = []
     if not feasible.empty:
-        all_x.extend(feasible['mass_kg'].values)
-        all_y.extend(feasible['max_deform_value'].values)
+        all_x.extend(feasible[obj_x].values)
+        all_y.extend(feasible[obj_y].values)
     if F_pareto_pred is not None and len(F_pareto_pred) > 0:
         all_x.extend(F_pareto_pred[:, 0])
         all_y.extend(F_pareto_pred[:, 1])
-    
     if all_x:
         x_min, x_max = min(all_x), max(all_x)
         y_min, y_max = min(all_y), max(all_y)
@@ -673,7 +711,6 @@ def plot_combined_pareto(all_results, objective_vars, stress_limit, iteration,
     if show_plot:
         plt.show()
     plt.close()
-
 
 def plot_predicted_pareto(F_pareto, iteration, save_dir="./pareto_plots",
                           title=None, show_plot=False, stress_values=None, 

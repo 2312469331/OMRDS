@@ -6,9 +6,33 @@ AutoGluon vs Kriging 性能对比测试脚本
 本脚本用于对比 AutoGluon 自动化模型与手工打造的 Kriging 模型的性能，
 帮助评估冰箱抽屉项目中模型的性能上限。
 """
-
+from joblib import Memory
 import os
 
+# 设置缓存目录
+cache_dir = './func_cache'
+memory = Memory(cache_dir, verbose=0)
+
+# 用法：在你的函数定义上方加上 @memory.cache
+# @memory.cache
+
+import os
+import sys
+# 获取当前文件所在目录
+current_dir = os.path.dirname(os.path.abspath(__file__))
+# 获取项目根目录（utils 的上一级目录）
+project_root = os.path.dirname(current_dir)
+
+# 将项目根目录添加到 Python 路径
+sys.path.insert(0, project_root)
+from config import config
+input_variables = config.input_variables
+output_variables = config.output_variables       
+constraints = config.constraints
+objective_names = config.objective_names
+# 设计变量及边界
+input_variables_names = [var['name'] for var in input_variables]
+output_variables_names = [var['name'] for var in output_variables]
 # ========== 国内镜像配置 ==========
 # 设置 Hugging Face 镜像站（国内高速下载 TabPFN 等模型）
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
@@ -61,7 +85,6 @@ DATA_SPLIT_RATIO = 0.2  # 测试集比例
 RANDOM_SEED = 42  # 随机种子
 
 # --- 训练配置 ---
-DEFAULT_AUTOGLUON_CONFIG = 'toy'  # 默认 AutoGluon 配置
 TABPFN_MODE = 'basic'  # TabPFN 模式: 'basic', 'autotabpfn', 'thinking'
 TABPFN_N_ESTIMATORS = 16  # TabPFN 集成模型数量
 TABPFN_MODEL_PATH = './tabpfn_3_weights'  # 本地模型路径
@@ -76,65 +99,6 @@ SHOW_PLOTS = False  # 是否显示图表
 OUTPUT_DIR = './output'  # 输出目录
 SAVE_RESULTS = True  # 是否保存结果
 VERBOSE = True  # 是否输出详细信息
-# AutoGluon 配置映射
-AUTOGLUON_CONFIGS = {
-    'default': {
-        'name': '默认配置',
-        'presets': 'medium_quality',
-        'time_limit': 120,
-        'num_bag_folds': 10,
-        'num_stack_levels': 0,
-        'description': '包含 GBM、CAT、XGB、RF、XT、KNN、NN_TORCH 等，平衡精度与资源'
-    },
-    'zeroshot': {
-        'name': '零样本配置',
-        'presets': 'best_quality',
-        'time_limit': 300,
-        'num_bag_folds': 10,
-        'num_stack_levels': 1,
-        'description': '从 TabRepo 学习得到的 ~100 个模型组合，精度高'
-    },
-    'zeroshot_2025_tabfm': {
-        'name': '2025 TabFM 配置',
-        'presets': 'extreme_quality',
-        'time_limit': 600,
-        'num_bag_folds': 5,
-        'num_stack_levels': 2,
-        'description': '基于 TabArena 的尖端模型组合，包含 TabPFNv2、Mitra 等 22 个模型，需 GPU'
-    },
-    'light': {
-        'name': '轻量配置',
-        'presets': 'good_quality',
-        'time_limit': 60,
-        'num_bag_folds': 5,
-        'num_stack_levels': 0,
-        'description': '更小、更快的模型（精度下降）'
-    },
-    'very_light': {
-        'name': '极轻量配置',
-        'presets': 'good_quality',
-        'time_limit': 30,
-        'num_bag_folds': 3,
-        'num_stack_levels': 0,
-        'description': '极小模型（磁盘占用减少 10 倍以上），适用于原型快速测试'
-    },
-    'toy': {
-        'name': '玩具配置',
-        'presets': None,
-        'time_limit': 15,
-        'num_bag_folds': 0,  # 必须是 0 或 >=2
-        'num_stack_levels': 0,
-        'description': '超小模型，仅用于功能验证，极快测试'
-    },
-    'multimodal': {
-        'name': '多模态配置',
-        'presets': 'multimodal',
-        'time_limit': 600,
-        'num_bag_folds': 5,
-        'num_stack_levels': 1,
-        'description': '多模态模型（文本+表格），需 GPU'
-    }
-}
 def load_data(data_file="results_doe.csv"):
     """Load training and testing data
     
@@ -151,7 +115,7 @@ def load_data(data_file="results_doe.csv"):
         design_vars = [var['name'] for var in DESIGN_VARS]
     
     # Target variables (original English column names)
-    target_vars = ['mass_kg', 'max_deform_value', 'max_stress_value']
+    target_vars =TARGET_VARS
     
     # Load data (prefer specified dataset)
     result_csv = DATA_DIR / data_file
@@ -211,8 +175,8 @@ def train_kriging(X_train, y_train, design_vars, target_vars):
     print("\n=== 开始训练 Kriging 模型 ===")
     start_time = time.time()
     
-    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=False)
-    model.fit(X_train, y_train, target_names=target_vars)
+    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=False,input_variables=input_variables,output_variables=output_variables)
+    model.fit(X_train, y_train)
     
     # 生成 ARD 特征重要性热力图
     model.plot_ard_importance_heatmap()
@@ -278,7 +242,7 @@ def train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars):
 
 
 
-
+@memory.cache
 def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='default'):
     """训练 AutoGluon 模型，返回 predictors, 训练时间, leaderboards, 集成权重, 特征重要性
     
@@ -296,14 +260,10 @@ def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='defau
         print("跳过 AutoGluon 训练（未安装）")
         return None, None, None, None, None
 
-    # 获取配置
-    if config not in AUTOGLUON_CONFIGS:
-        print(f"⚠️ 未知配置: {config}，使用默认配置")
-        config = 'default'
+
     
-    cfg = AUTOGLUON_CONFIGS[config]
-    print(f"\n=== 开始训练 AutoGluon 模型 [{cfg['name']}] ===")
-    print(f"   描述: {cfg['description']}")
+    print(f"\n=== 开始训练 AutoGluon 模型 [{['name']}] ===")
+    print(f"   描述: {['description']}")
 
     predictors = {}
     train_times = {}
@@ -317,30 +277,12 @@ def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='defau
 
         train_data = pd.concat([X_train, y_train[[target]]], axis=1)
 
-        # 根据配置构建 fit 参数
-        fit_params = {
-            'train_data': train_data,
-            'time_limit': cfg['time_limit'],
-            'num_bag_folds': cfg['num_bag_folds'],
-            'num_stack_levels': cfg['num_stack_levels']
-        }
-        
-        if cfg['presets']:
-            fit_params['presets'] = cfg['presets']
-        else:
-            # toy 配置不使用 presets，使用自定义模型列表
-            fit_params['hyperparameters'] = {
-                'GBM': {'n_estimators': 10, 'max_depth': 5},
-                'RF': {'n_estimators': 10, 'max_depth': 5}
-            }
 
         predictor = TabularPredictor(
             label=target,
             eval_metric='root_mean_squared_error',
             path=f'./autogluon_models/{target}',
-            verbosity=0
-        ).fit(**fit_params)
-
+        ).fit(train_data=train_data,presets='good_quality', num_gpus=1)
         train_times[target] = time.time() - start_time
         predictors[target] = predictor
 
@@ -449,13 +391,19 @@ def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_
     
     # 准备对比数据
     comparison_data = []
-    
+    # 定义英文到中文的映射
+    target_name_map = {
+        'mass_kg': '质量',
+        'max_deform_value': '最大变形',
+        'max_stress_value': '最大应力'
+    }
+
     for target in kriging_results.keys():
         kriging = kriging_results[target]
         autogluon = autogluon_results[target]
         
         row = {
-            '目标变量': target,
+            '目标变量': target_name_map.get(target, target),   # 这里替换为中文字符串
             'Kriging R²': f"{kriging['R2']:.4f}",
             'AutoGluon R²': f"{autogluon['R2']:.4f}",
             'Kriging RMSE': f"{kriging['RMSE']:.6f}",
@@ -781,18 +729,7 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
     # 跳过原来的合并图
     return
     
-    # 在柱子上显示数值
-    for bar in bars:
-        height = bar.get_height()
-        ax.text(bar.get_x() + bar.get_width()/2., height,
-                f'{height:.1f}', ha='center', va='bottom', fontsize=8)
-    
-    plt.tight_layout()
-    
-    # 使用 config.save_figure() 保存
-    config.save_figure(fig, 'training_time_comparison')
-    print(f"训练时间对比图已保存至 {config.save_dir}/training_time_comparison.*")
-    plt.close()
+
 
 def plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors=None):
     """绘制残差图（每个模型单独保存为一张图）"""
@@ -904,7 +841,7 @@ def plot_pred_vs_true(autogluon_predictors, kriging_model, X_test, y_test, tabpf
 def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
                                    kriging_model, autogluon_predictors, tabpfn_predictors=None,
                                    save_dir='./plots', width_ratio=PLOT_WIDTH_RATIO,
-                                   pop_size=200, n_gen=100, stress_limit=20e6):
+                                   pop_size=200, n_gen=100):
     """
     Generate and plot Pareto fronts for multiple models
     
@@ -919,15 +856,16 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
         width_ratio: Plot width ratio
         pop_size: NSGA2 population size
         n_gen: NSGA2 number of generations
-        stress_limit: Stress constraint limit
     """
     print("\n=== Plotting Pareto Fronts ===")
     
     try:
         from sampling.saea_optimizer import nsga2_optimize
-        from utils.visualization import plot_pareto_front, plot_predicted_pareto, plot_combined_pareto
+        from utils.visualization import plot_pareto_front, plot_combined_pareto
         from config import DESIGN_VARS
-        
+        # 准备 CSV 文件路径
+        timing_csv_path = './data/nsga2_timing.csv'
+        os.makedirs(os.path.dirname(timing_csv_path), exist_ok=True)
         # Create design variable bounds
         # Support both dict format {name: (min, max, unit)} and list format [{name, lower, upper, unit}]
         if isinstance(DESIGN_VARS, dict):
@@ -941,7 +879,8 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
             config.save_dir = save_dir
         else:
             config = None
-        
+        import pandas as pd
+
         # 合并训练集和测试集数据用于真实前沿
         train_df = pd.concat([X_train, y_train], axis=1)
         test_df = pd.concat([X_test, y_test], axis=1)
@@ -950,7 +889,7 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
         
         # No need for Chinese-English mapping, use English names directly
         
-        objective_vars = ['mass_kg', 'max_deform_value']
+
         
         # 为每个模型生成 Pareto 前沿
         models_to_plot = [
@@ -1014,35 +953,62 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
             
             # 使用 NSGA2 优化器生成 Pareto 前沿
             try:
-                X_pareto, F_pareto, pred_stress = nsga2_optimize(
+                # ========== 记录开始时间 ==========
+                optimize_start_time = time.perf_counter()
+                X_pareto, F_pareto, pred_constraints = nsga2_optimize(
                     wrapped_model, bounds,
                     pop_size=pop_size, n_gen=n_gen,
-                    stress_limit=stress_limit,
-                    iteration=0
+                    iteration=0,objectives=objective_names, constraints=constraints,
+                    soft_constraint=False
                 )
-                
+                # ========== 计算并记录耗时 ==========
+                optimize_elapsed_ms = (time.perf_counter() - optimize_start_time) * 1000
+                print(f"nsga2_optimize 优化完成，耗时: {optimize_elapsed_ms:.2f} ms")
+
                 print(f"{model_name} model generated {len(X_pareto)} Pareto front points")
                 
-                # # 绘制预测前沿
-                # plot_predicted_pareto(
-                #     F_pareto, iteration=0,
-                #     save_dir=save_dir,
-                #     title=f'{model_name} 预测 Pareto 前沿',
-                #     stress_values=pred_stress,
-                #     stress_limit=stress_limit,
-                #     config=config,
-                #     width_ratio=width_ratio
-                # )
-                
-                # Plot combined comparison (true front + predicted front)
                 plot_combined_pareto(
-                    all_df, objective_vars, stress_limit, iteration=0,
-                    F_pareto_pred=F_pareto, stress_values_pred=pred_stress,
+                    all_df, objective_names, constraints, iteration=0,
+                    F_pareto_pred=F_pareto, G_pareto_pred=pred_constraints,
                     save_dir=save_dir,
                     config=config,
                     width_ratio=width_ratio,
                     model_name=model_name 
                 )
+                            # 获取模型包装器中的预测统计
+                total_predict_s = wrapped_model.total_predict_time
+                predict_cnt = wrapped_model.predict_count
+                avg_predict_ms = (total_predict_s / predict_cnt * 1000) if predict_cnt > 0 else 0
+                # 定义列名
+                columns = ['model_name', 'pop_size', 'n_gen', 'total_optimize_time_ms', 
+                        'total_predict_time_s', 'predict_count', 'avg_predict_time_ms']
+                # 检查文件是否存在，若不存在则写入表头
+                file_exists = os.path.isfile(timing_csv_path)
+                # 记录到 CSV
+                import pandas as pd
+                new_row = pd.DataFrame([{
+                    'model_name': model_name,
+                    'pop_size': pop_size,
+                    'n_gen': n_gen,
+                    'total_optimize_time_ms': optimize_elapsed_ms,
+                    'total_predict_time_s': total_predict_s,
+                    'predict_count': predict_cnt,
+                    'avg_predict_time_ms': avg_predict_ms
+                }])
+                
+                if file_exists:
+                    new_row.to_csv(timing_csv_path, mode='a', header=False, index=False)
+                else:
+                    new_row.to_csv(timing_csv_path, mode='w', header=True, index=False)
+                    file_exists = True  # 写入表头后标记已存在
+                
+                print(f"  Timing data saved to {timing_csv_path}")
+            
+                
+                print(f"  Timing data saved to {timing_csv_path}")
+            except Exception as e:
+                print(f"Error generating Pareto front for {model_name}: {e}")
+                traceback.print_exc()
                 
                 print(f"{model_name} Pareto front plot saved to {save_dir}/")
                 
@@ -1050,20 +1016,6 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
                 print(f"Error generating Pareto front for {model_name}: {e}")
                 import traceback
                 traceback.print_exc()
-        
-        # Plot true Pareto front
-        print("\nPlotting true Pareto front...")
-        plot_pareto_front(
-            all_df, 
-            objective_vars=objective_vars,
-            stress_limit=stress_limit,
-            iteration=0,
-            save_dir=save_dir,
-            config=config,
-            width_ratio=width_ratio
-        )
-        print(f"True Pareto front plot saved to {save_dir}/")
-        
     except ImportError as e:
         print(f"Warning: Cannot import required modules: {e}")
         print("Skipping Pareto front plotting")
@@ -1089,13 +1041,13 @@ def main():
     if data is None:
         return
     X_train, X_test, y_train, y_test, design_vars, target_vars = data
-    
+
     # 2. 训练 Kriging 模型
     kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
     
     # 3. 训练 AutoGluon 模型（传统模型）
     autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
-        train_autogluon(X_train, y_train, X_test, y_test, target_vars, config=DEFAULT_AUTOGLUON_CONFIG)
+        train_autogluon(X_train, y_train, X_test, y_test, target_vars)
     if autogluon_predictors is None:
         return
     
@@ -1112,7 +1064,21 @@ def main():
         # 降级到原有的基础训练函数
         tabpfn_predictors, tabpfn_times, tabpfn_leaderboards = \
             train_autogluon_tabpfn(X_train, y_train, X_test, y_test, target_vars)
-    
+    import json
+
+    # 收集训练时间数据
+    timing_data = {
+        "kriging_time_sec": kriging_time,
+        "autogluon_times_sec": autogluon_times,
+    }
+    if tabpfn_times:
+        timing_data["tabpfn_times_sec"] = tabpfn_times
+
+    # 保存为 JSON
+    with open('./data/training_times.json', 'w', encoding='utf-8') as f:
+        json.dump(timing_data, f, indent=4, ensure_ascii=False)
+
+    print("训练时间已保存至 ./data/training_times.json")
     # 5. 评估 Kriging 模型
     kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
     
@@ -1124,20 +1090,19 @@ def main():
         tabpfn_results = evaluate_model(tabpfn_predictors, X_test, y_test, "TabPFN", is_kriging=False)
     else:
         tabpfn_results = None
-    
+
+    # 9. 绘制 Pareto 前沿图
+    plot_pareto_fronts_for_models(
+        X_train, y_train, X_test, y_test, design_vars,
+        kriging_model, autogluon_predictors, tabpfn_predictors
+    )
+
     # 8. 对比结果（包含三个模型）
     compare_results(
         kriging_results, autogluon_results, kriging_time, autogluon_times,
         leaderboards, ensemble_weights, feature_importances,
         tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
     )
-    
-    # 9. 绘制 Pareto 前沿图
-    plot_pareto_fronts_for_models(
-        X_train, y_train, X_test, y_test, design_vars,
-        kriging_model, autogluon_predictors, tabpfn_predictors
-    )
-    
     # 10. 残差图和预测vs真实图
     plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
     

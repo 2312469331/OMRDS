@@ -75,12 +75,14 @@ output_variables = [
         "description": "最大应力"
     }
 ]
-constraint = {
+constraints = [
+    {
     "name": "max_stress_value",
     "limit": 20e6,
     "unit": "Pa",
     "type": "<="  # 小于等于限制
-}
+},
+]
 objective_names = ["mass_kg", "max_deform_value"]
 
 # ========== ANSYS Mechanical 配置 ==========
@@ -243,3 +245,113 @@ TIMING_ENABLED = True  # 是否启用耗时记录
 USE_MODEL_CACHE = True  # 是否使用模型缓存（跳过重新训练）
 MODEL_CACHE_DIR = BASE_DIR / "models"  # 模型缓存目录
 SAVE_MODEL_TO_LOCAL = True  # 是否保存模型到本地
+
+# config.py
+import yaml
+import os
+from typing import Dict, List, Any, Optional
+
+class Config:
+    """
+    配置管理类，从 YAML 文件加载配置并提供类型安全的访问接口
+    """
+    
+    def __init__(self, config_path: str = None):
+        """
+        初始化配置类
+        
+        Args:
+            config_path: YAML 配置文件路径，默认为当前目录下的 config.yaml
+        """
+        if config_path is None:
+            config_path = os.path.join(os.path.dirname(__file__), 'config.yaml')
+        
+        self._config_path = config_path
+        self._config = self._load_config()
+    
+    def _load_config(self) -> Dict[str, Any]:
+        """从 YAML 文件加载配置"""
+        try:
+            with open(self._config_path, 'r', encoding='utf-8') as f:
+                return yaml.safe_load(f)
+        except FileNotFoundError:
+            raise FileNotFoundError(f"配置文件不存在: {self._config_path}")
+        except yaml.YAMLError as e:
+            raise ValueError(f"YAML 解析错误: {e}")
+    
+    @property
+    def input_variables(self) -> List[Dict[str, Any]]:
+        """获取输入变量配置列表"""
+        return self._config.get('input_variables', [])
+    
+    @property
+    def output_variables(self) -> List[Dict[str, Any]]:
+        """获取输出变量配置列表"""
+        return self._config.get('output_variables', [])
+    
+    @property
+    def constraints(self) -> List[Dict[str, Any]]:
+        """获取约束条件配置列表"""
+        return self._config.get('constraints', [])
+    
+    @property
+    def objective_names(self) -> List[str]:
+        """获取目标函数名称列表"""
+        return self._config.get('objective_names', [])
+    
+    @property
+    def ansys_config(self) -> Dict[str, Any]:
+        """获取 ANSYS 配置"""
+        return self._config.get('ansys', {})
+    
+    @property
+    def training_config(self) -> Dict[str, Any]:
+        """获取训练配置"""
+        return self._config.get('training', {})
+    
+    @property
+    def paths(self) -> Dict[str, str]:
+        """获取路径配置"""
+        return self._config.get('paths', {})
+    
+    def get(self, key: str, default: Any = None) -> Any:
+        """
+        获取配置值
+        
+        Args:
+            key: 配置键名
+            default: 默认值
+        
+        Returns:
+            配置值
+        """
+        return self._config.get(key, default)
+    
+    def get_nested(self, keys: List[str], default: Any = None) -> Any:
+        """
+        获取嵌套配置值
+        
+        Args:
+            keys: 嵌套键列表，如 ['ansys', 'timeout']
+            default: 默认值
+        
+        Returns:
+            嵌套配置值
+        """
+        value = self._config
+        for key in keys:
+            if isinstance(value, dict) and key in value:
+                value = value[key]
+            else:
+                return default
+        return value
+    
+    def reload(self) -> None:
+        """重新加载配置文件"""
+        self._config = self._load_config()
+    
+    def __repr__(self) -> str:
+        return f"Config(path={self._config_path}, keys={list(self._config.keys())})"
+
+# 创建全局配置实例
+config = Config()

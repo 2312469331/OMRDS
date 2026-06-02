@@ -4,7 +4,7 @@ import threading
 import time
 import subprocess
 from apis.doe_api import run_doe_batch
-from config import DOE_SAMPLES, RESULT_CSV, INFILL_STRATEGY
+from config import config,DOE_SAMPLES, RESULT_CSV, INFILL_STRATEGY
 from utils.logger import setup_logger
 from utils.timer import timer_manager, time_context
 from mechanical.simulator import init_pool, shutdown_pool
@@ -12,6 +12,7 @@ from sampling.surrogate_training import SurrogateModel
 import numpy as np
 import pandas as pd
 import time
+
 import os
 from utils.plot_config import PlotConfig
 from utils.visualization import (
@@ -85,55 +86,42 @@ def main():
                # ===== 初始 DOE 已完成，all_results 已保存 =====
 
                 # ----- 定义设计变量和目标变量 -----
-                # 排除非设计变量的列
-                from config import DESIGN_VARS   # 确保 DESIGN_VARS 在 config.py 中定义
 
-                # 设计变量：直接使用 DESIGN_VARS 的键（顺序固定）
-                design_vars = list(DESIGN_VARS.keys())
-                # 目标变量：最小化质量和最大变形（可根据需要增删）
-                objective_vars = ['mass_kg', 'max_deform_value']
+                input_variables = config.input_variables
+                output_variables = config.output_variables       
+                constraints = config.constraints
+                objective_names = config.objective_names
+                # 设计变量及边界
+                input_variables_names = [var['name'] for var in input_variables]
+                output_variables_names = [var['name'] for var in output_variables]
 
-                # 设计空间边界：来自 DESIGN_VARS 的值 (min, max)
-                bounds = np.array([[v[0], v[1]] for v in DESIGN_VARS.values()])
-                # 放在 max_iter 定义之后、for iteration 循环之前
-                test_metrics_history = {
-                    'iteration': [],
-                    # 全局 R2
-                    'R2_mass': [], 'R2_deform': [], 'R2_stress': [],
-                    # 全局 RMSE (原始单位)
-                    'RMSE_mass': [], 'RMSE_deform': [], 'RMSE_stress': [],
-                    # 全局 MAE
-                    'MAE_mass': [], 'MAE_deform': [], 'MAE_stress': [],
-                    # 约束边界局部 RMSE（20MPa附近，单位 MPa）
-                    'boundary_local_RMSE_stress_MPa': [],
-                    # 帕累托前沿点局部 R2（如果存在）
-                    'pareto_R2_mass': [], 'pareto_R2_deform': [], 'pareto_R2_stress': [],
-                    # 帕累托前沿点局部 RMSE
-                    'pareto_RMSE_mass': [], 'pareto_RMSE_deform': [], 'pareto_RMSE_stress': [],
-                    # 前沿点数量（辅助诊断）
-                    'pareto_point_count': [],
-                }
+                bounds = np.array([[var['lower'], var['upper']] for var in input_variables])
 
-                # ----- 设计空间边界（基于初始数据范围）-----
-                # ===== 全局超体积归一化基准（基于初始可行点，下界不变，上界只扩不缩）=====
-                if len(objective_vars) == 2:
-                    initial_feasible = all_results[(all_results['success'] == True) & 
-                                                (all_results['max_stress_value'] <= 20e6)]
+                # 构建初始可行点的掩码：仿真成功 + 所有约束满足
+                feasible_mask = all_results['success'] == True
+                for con in constraints:
+                    col = con['name']
+                    limit = con['limit']
+                    feasible_mask &= (all_results[col] <= limit)   # 假设所有约束都是 <= 类型
+
+                initial_feasible = all_results[feasible_mask]
+
+                # 计算全局超体积归一化基准
+                if len(objective_names) > 0:
                     if len(initial_feasible) >= 2:
-                        obj_min_global = initial_feasible[objective_vars].min().values.copy()
-                        obj_max_global = initial_feasible[objective_vars].max().values.copy()
-                        # 上界稍微放宽，避免初始点就贴着上界
+                        obj_min_global = initial_feasible[objective_names].min().values.copy()
+                        obj_max_global = initial_feasible[objective_names].max().values.copy()
                         range_margin = 0.1 * (obj_max_global - obj_min_global + 1e-10)
                         obj_max_global += range_margin
                     else:
-                        # 如果初始可行点不足，用所有数据
-                        obj_min_global = all_results[objective_vars].min().values.copy()
-                        obj_max_global = all_results[objective_vars].max().values.copy()
+                        # 可行点不足，使用所有数据
+                        obj_min_global = all_results[objective_names].min().values.copy()
+                        obj_max_global = all_results[objective_names].max().values.copy()
                         range_margin = 0.1 * (obj_max_global - obj_min_global + 1e-10)
                         obj_max_global += range_margin
 
-                    # 全局参考点固定
-                    ref_point_global = np.array([1.1, 1.1])
+                    # 参考点动态生成（长度等于目标数量）
+                    ref_point_global = np.ones(len(objective_names)) * 1.1
                 else:
                     obj_min_global = obj_max_global = ref_point_global = None
 
@@ -174,10 +162,12 @@ def main():
 
                     # ===== 1. 训练执行部分 (放在你的 SAEA 循环内部) =====
                     # 1. 训练代理模型
-                    train_targets = ['mass_kg', 'max_deform_value', 'max_stress_value']
-                    train_mask = all_results['success'].eq(True) & all_results['mass_kg'].notna()
-                    X_train = all_results.loc[train_mask, design_vars]
-                    y_train = all_results.loc[train_mask, train_targets]
+                    # train_targets = ['mass_kg', 'max_deform_value', 'max_stress_value']
+                    train_mask = all_results['success'].eq(True)
+                    for col in output_variables_names:
+                        train_mask &= all_results[col].notna()
+                    X_train = all_results.loc[train_mask, input_variables_names]
+                    y_train = all_results.loc[train_mask, output_variables_names]
                     
                     logger.info(f"训练集样本数: {len(X_train)}")
                     
@@ -206,8 +196,8 @@ def main():
                         logger.info(f"模型加载完成")
                     else:
                         with time_context("surrogate_model_training", iteration=iteration, extra_info=f"samples={len(X_train)}"):
-                            model = SurrogateModel(save_dir="./plots")
-                            model.fit(X_train, y_train, target_names=train_targets)
+                            model = SurrogateModel(input_variables=input_variables, output_variables=output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),)
+                            model.fit(X_train, y_train)
                         
                         # 保存模型（根据配置决定是否保存）
                         if SAVE_MODEL_TO_LOCAL:
@@ -217,23 +207,7 @@ def main():
                             logger.info(f"代理模型已保存至 {model_path}")
                         else:
                             logger.info("跳过模型保存（SAVE_MODEL_TO_LOCAL=False）")
-
-                    # # 训练集上计算拟合指标（展示模型复现能力）
-                    # preds = model.predict(X_train)
-                    # r2_mass = 1 - np.sum((y_train['mass_kg'].values - preds['mass_kg'][0])**2) / np.sum((y_train['mass_kg'].values - np.mean(y_train['mass_kg'].values))**2)
-                    # r2_deform = 1 - np.sum((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2) / np.sum((y_train['max_deform_value'].values - np.mean(y_train['max_deform_value'].values))**2)
-                    # r2_stress = 1 - np.sum((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2) / np.sum((y_train['max_stress_value'].values - np.mean(y_train['max_stress_value'].values))**2)
-                    # rmse_mass = np.sqrt(np.mean((y_train['mass_kg'].values - preds['mass_kg'][0])**2))
-                    # rmse_deform = np.sqrt(np.mean((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2))
-                    # rmse_stress = np.sqrt(np.mean((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2))
-                    # mae_mass = np.mean(np.abs(y_train['mass_kg'].values - preds['mass_kg'][0]))
-                    # mae_deform = np.mean(np.abs(y_train['max_deform_value'].values - preds['max_deform_value'][0]))
-                    # mae_stress = np.mean(np.abs(y_train['max_stress_value'].values - preds['max_stress_value'][0]))
-
-                    # logger.info(f"Training R² - mass: {r2_mass:.4f}, deformation: {r2_deform:.4f}, stress: {r2_stress:.4f}")
-                    # logger.info(f"Training RMSE - mass: {rmse_mass:.4f}, deformation: {rmse_deform:.4f}, stress: {rmse_stress:.4f}")
-                    # logger.info(f"Training MAE - mass: {mae_mass:.4f}, deformation: {mae_deform:.4f}, stress: {mae_stress:.4f}")
-                                        # ====== 拟合指标 ======
+                    # ====== 拟合指标 ======
                     preds = model.predict(X_train)
                     r2_mass = 1 - np.sum((y_train['mass_kg'].values - preds['mass_kg'][0])**2) / np.sum((y_train['mass_kg'].values - np.mean(y_train['mass_kg'].values))**2)
                     r2_deform = 1 - np.sum((y_train['max_deform_value'].values - preds['max_deform_value'][0])**2) / np.sum((y_train['max_deform_value'].values - np.mean(y_train['max_deform_value'].values))**2)
@@ -255,11 +229,16 @@ def main():
                     # ========== 新增：测试集泛化能力评估与画图 ==========
                     # =====================================================================
                     # 在循环内，训练完之后：
-                    metrics = evaluate_test_set(model, design_vars, train_targets, iteration)
+                    metrics = evaluate_test_set(model, input_variables_names, output_variables_names, iteration)
                     test_history.append(metrics)
                     # 2. 多目标优化
-                    X_pareto, F_pareto, pred_stress = nsga2_optimize(model, bounds,
-                                                        pop_size=200, n_gen=100,iteration=iteration)
+                    # 调用优化器
+                    X_pareto, F_pareto, constraints_used = nsga2_optimize(
+                        model, bounds,
+                        objectives=objective_names,
+                        constraints=constraints,   # 从 config 读取的列表
+                        iteration=iteration
+                    )
                     
                     # 保存最后一次迭代的Pareto前沿结果
                     final_X_pareto = X_pareto
@@ -271,11 +250,11 @@ def main():
                     print(f"  F_pareto 整体范围: [{F_pareto.min():.4f}, {F_pareto.max():.4f}]")
                     # ★ 提取真实 Pareto 前沿（归一化后），传给选点函数
                     # y_real_pareto_norm = None
-                    if len(objective_vars) == 2:
+                    if len(objective_names) == 2:
                         all_feasible_tmp = all_results[(all_results['success']==True) & 
                                                     (all_results['max_stress_value'] <= 20e6)]
                         if len(all_feasible_tmp) >= 2:
-                            y_real_pareto_raw = all_feasible_tmp[objective_vars].values  # 不归一化
+                            y_real_pareto_raw = all_feasible_tmp[objective_names].values  # 不归一化
                             # 提取非支配集（在原始值上做 Pareto 排序）
                             from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
                             nds = NonDominatedSorting()
@@ -288,7 +267,7 @@ def main():
                                             y_real_pareto=y_real_pareto_raw,
                                             n_select=n_select, stress_limit=20e6,
                                             infill_strategy=INFILL_STRATEGY)
-                    existing_X = all_results[design_vars].values
+                    existing_X = all_results[input_variables_names].values
                     keep_idx = []
                     for i, x in enumerate(new_X):
                         dists = np.linalg.norm(existing_X - x, axis=1)
@@ -300,14 +279,14 @@ def main():
                         break
                     # logger.info(f"去重后的新设计点:\n{new_X}")
                     # 在去重后、仿真前添加
-                    selected_points_df = pd.DataFrame(new_X, columns=design_vars)
+                    selected_points_df = pd.DataFrame(new_X, columns=input_variables_names)
                     selected_points_df['iteration'] = iteration
                     selected_points_df.to_csv('data/saea_infill_points.csv', mode='a', index=False,
                                             header=not os.path.exists('data/saea_infill_points.csv'))
                     # 4. 将新点转为参数字典并仿真
                     params_list = []
                     for x in new_X:
-                        params_list.append({var: float(x[i]) for i, var in enumerate(design_vars)})
+                        params_list.append({var: float(x[i]) for i, var in enumerate(input_variables_names)})
 
                     try:
                         with time_context("simulate_custom_params", iteration=iteration, extra_info=f"points={len(params_list)}"):
@@ -330,7 +309,7 @@ def main():
                     # 保存 CSV
                     save_predicted_pareto_to_csv(
                         X_pareto=X_pareto,
-                        design_vars=design_vars,
+                        design_vars=input_variables_names,
                         iteration=iteration,
                         surr_model=model,
                         save_dir="./pareto_csv",
@@ -338,26 +317,26 @@ def main():
                     )
                     # ... 中间的加点、仿真代码不变 ...
                                         # ========== 绘制当前真实 Pareto 前沿 ==========
-                    plot_pareto_front(all_results, objective_vars, stress_limit=20e6, iteration=iteration)
+                    plot_pareto_front(all_results, objective_names, stress_limit=20e6, iteration=iteration)
 
                     # ========== 绘制预测前沿 ==========
                     plot_predicted_pareto(F_pareto, iteration, stress_values=pred_stress, stress_limit=20e6)
                     
                     # ========== 绘制合并对比图（真实前沿 + 预测前沿）==========
-                    plot_combined_pareto(all_results, objective_vars, stress_limit=20e6, iteration=iteration,
+                    plot_combined_pareto(all_results, objective_names, stress_limit=20e6, iteration=iteration,
                                         F_pareto_pred=F_pareto, stress_values_pred=pred_stress)
 
                     # ========== 将 Pareto 前沿写入 CSV ==========
-                    save_pareto_front_to_csv(all_results, objective_vars, stress_limit=20e6, 
+                    save_pareto_front_to_csv(all_results, objective_names, stress_limit=20e6, 
                             iteration=iteration, save_dir="./pareto_csv", 
                             cumulative_csv="pareto_front_all.csv")
                     
                     # ===== 基于全局固定边界（不扩展）的超体积收敛判断 =====
-                    if obj_min_global is not None and len(objective_vars) == 2:
+                    if obj_min_global is not None and len(objective_names) == 2:
                         all_feasible = all_results[(all_results['success'] == True) & 
                                                 (all_results['max_stress_value'] <= 20e6)]
                         if len(all_feasible) >= 2:
-                            y_true = all_feasible[objective_vars].values
+                            y_true = all_feasible[objective_names].values
 
                             # ---------- 归一化（边界完全固定，不扩大）----------
                             range_global = obj_max_global - obj_min_global + 1e-10
@@ -404,7 +383,7 @@ def main():
                             no_improve = 0
                             should_break = False
                     # ----- 记录本轮历史指标 -----
-                    pareto_idx = find_pareto_front(all_results, objective_vars)
+                    pareto_idx = find_pareto_front(all_results, objective_names)
                     pareto_size = len(pareto_idx)
 
                     record = {
@@ -460,14 +439,14 @@ def main():
                     
                     # 进行验证
                     validation_result = validate_pareto_predictions(
-                        final_X_pareto, final_F_pareto, final_pred_stress, model, design_vars,
-                        objective_vars, bounds, iteration="final", stress_limit=20e6
+                        final_X_pareto, final_F_pareto, final_pred_stress, model, input_variables_names,
+                        objective_names, bounds, iteration="final", stress_limit=20e6
                     )
                     
                     if validation_result is not None:
                         # 在真实Pareto前沿图上标记最值点
                         plot_pareto_with_extremes(
-                            all_results, objective_vars, 
+                            all_results, objective_names, 
                             validation_result['extreme_points'], 
                             iteration="final", stress_limit=20e6
                         )
@@ -485,7 +464,7 @@ def main():
                    plot_test_metrics_evolution(test_history)
 
                 # 使用可视化模块绘制所有结果图表
-                plot_all_results(all_results, model, design_vars, hist_df, plot_config)
+                plot_all_results(all_results, model, input_variables_names, hist_df, plot_config)
         finally:
             # 无论如何都执行
             shutdown_pool()

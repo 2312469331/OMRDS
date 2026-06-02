@@ -74,13 +74,38 @@ output_variables:
     description: "最大应力"
 
 # 约束条件
-constraint:
-  name: "max_stress_value"
-  limit: 20e6
-  unit: "Pa"
-  type: "<="
+constraints:
+  - name: "max_stress_value"
+    limit: 20000000
+    unit: "Pa"
+    type: "<="
 
 # 目标函数名称
 objective_names:
   - "mass_kg"
   - "max_deform_value"
+
+
+# # 输出变量配置
+# output_variables:
+#   - name: "质量"
+#     unit: "kg"
+#     description: "质量"
+#   - name: "最大变形"
+#     unit: "m"
+#     description: "最大变形"
+#   - name: "最大应力"
+#     unit: "Pa"
+#     description: "最大应力"
+
+# # 约束条件
+# constraints:
+#   - name: "最大应力"
+#     limit: 20000000
+#     unit: "Pa"
+#     type: "<="
+
+# # 目标函数名称
+# objective_names:
+#   - "质量"
+#   - "最大变形"

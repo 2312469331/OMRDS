@@ -4,7 +4,6 @@
 import numpy as np
 import pandas as pd
 import os
-from config import DESIGN_VARS
 
 # matplotlib 后端必须在任何 pyplot 导入前设置
 import matplotlib
@@ -35,16 +34,16 @@ GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
 # LS_WALL_THRESHOLD 删掉，不再需要
 
 class SurrogateModel:
-    def __init__(self, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
+    def __init__(self, input_variables, output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
                  gap_min_ratio=GAP_MIN_RATIO, lml_tol=2.0, auto_reduction=True, nu=3):
         self.scaler_X = StandardScaler()
         self.scaler_y_dict = {}
         self.models = {}
-        self.target_names = None
-        self.feature_names = None
-        self.input_names = None       # 输入变量名（特征名）→ 列表
-        self.output_names = None      # 输出变量名（所有输出）→ 列表
-        self.output_models = {}       # 输出 -> 模型 的字典
+        self.input_variables = input_variables
+        self.output_variables = output_variables
+        self.input_names = [var['name'] for var in input_variables]
+        self.output_names = [var['name'] for var in output_variables]
+              # 输出变量名（所有输出）→ 列表
 
         self.save_dir = save_dir
         self.dpi = dpi
@@ -76,12 +75,12 @@ class SurrogateModel:
                     if isinstance(ls, np.ndarray):
                         n_dim = len(ls)
                         break
-            if n_dim is None and self.feature_names:
-                n_dim = len(self.feature_names)
+            if n_dim is None and self.input_names:
+                n_dim = len(self.input_names)
             if n_dim is None:
-                n_dim = len(self.target_names) if self.target_names else 1
+                n_dim = len(self.output_names) if self.output_names else 1
                 logger.warning("无法推断原始维度，使用目标数 %d 作为默认值", n_dim)
-            self.active_dims_ = {name: list(range(n_dim)) for name in self.target_names}
+            self.active_dims_ = {name: list(range(n_dim)) for name in self.output_names}
             logger.warning("为旧模型补全属性 active_dims_，推断维度=%d", n_dim)
 
 
@@ -293,44 +292,67 @@ class SurrogateModel:
                    f"({round_num}轮, 原因: {stopped_reason})"
                    f"{' ⚠️仍有残余' if still_irrelevant else ' ✅干净'}")
 
-    def fit(self, X, y, target_names=None):
-        X_arr = self._to_array(X)
+    def fit(self, X, y):
+        """
+        训练代理模型。
+        X: DataFrame 或 ndarray。若为 DataFrame，只提取 self.input_names 指定的列（按该顺序）；
+        若为 ndarray，则假设列顺序与 self.input_names 一致。
+        y: DataFrame 或 ndarray。若为 DataFrame，只提取 self.output_names 指定的列（按该顺序）；
+        若为 ndarray，则假设列顺序与 self.output_names 一致。
+        """
+        # 1. 确保输入输出名称已预设
+        if self.input_names is None:
+            raise ValueError("input_names 未在初始化时指定，无法训练。")
+        if self.output_names is None:
+            raise ValueError("output_names 未在初始化时指定，无法训练。")
+
+        # 2. 处理 X：提取所需列
         if isinstance(X, pd.DataFrame):
-            self.feature_names = list(X.columns)
+            # 检查所需列是否都存在
+            missing = [name for name in self.input_names if name not in X.columns]
+            if missing:
+                raise ValueError(f"X 中缺少 input_names 中的列: {missing}")
+            # 按 self.input_names 顺序提取
+            X_arr = X[self.input_names].values
         else:
-            self.feature_names = [f'x{i}' for i in range(X_arr.shape[1])]
+            X_arr = np.asarray(X)
+            if X_arr.shape[1] != len(self.input_names):
+                raise ValueError(f"X 的列数 {X_arr.shape[1]} 与 input_names 长度 {len(self.input_names)} 不匹配。")
 
-        if target_names is not None:
-            self.target_names = target_names
+        # 3. 处理 y：提取所需列
+        if isinstance(y, pd.DataFrame):
+            missing = [name for name in self.output_names if name not in y.columns]
+            if missing:
+                raise ValueError(f"y 中缺少 output_names 中的列: {missing}")
+            y_arr = y[self.output_names].values
+        else:
+            y_arr = np.asarray(y)
+            if y_arr.shape[1] != len(self.output_names):
+                raise ValueError(f"y 的列数 {y_arr.shape[1]} 与 output_names 长度 {len(self.output_names)} 不匹配。")
 
+        # 4. 标准化输入
         X_scaled = self.scaler_X.fit_transform(X_arr)
         n_dim = X_scaled.shape[1]
 
+        # 后面的训练逻辑完全不变（从 logger.info 开始到循环结束）
         logger.info(f"  X_scaled: 均值 = {X_scaled.mean(axis=0)}")
         logger.info(f"  X_scaled: 标准差 = {X_scaled.std(axis=0)}")
 
-        for i, name in enumerate(self.target_names):
-            y_i = self._get_y_column(y, i)
+        # 5. 为每个输出训练独立的高斯过程
+        for i, name in enumerate(self.output_names):
+            y_i = y_arr[:, i]
+            # 标准化目标
             scaler_y = StandardScaler()
             scaler_y.fit(y_i.reshape(-1, 1))
             self.scaler_y_dict[name] = scaler_y
             y_scaled = scaler_y.transform(y_i.reshape(-1, 1)).ravel()
 
-            logger.info(f"  [{name}] 原始 y: min={y_i.min():.6f}, max={y_i.max():.6f}, "
-                        f"mean={y_i.mean():.6f}, std={y_i.std():.6f}")
-            logger.info(f"  [{name}] 标准化后 y_scaled: min={y_scaled.min():.6f}, "
-                        f"max={y_scaled.max():.6f}, mean={y_scaled.mean():.6f}, std={y_scaled.std():.6f}")
-            logger.info(f"  [{name}] y_scaled 样本（前10个）: {y_scaled[:10]}")
+            logger.info(f"  [{name}] 原始 y: min={y_i.min():.6f}, max={y_i.max():.6f}, mean={y_i.mean():.6f}, std={y_i.std():.6f}")
+            logger.info(f"  [{name}] 标准化后 y_scaled: min={y_scaled.min():.6f}, max={y_scaled.max():.6f}, mean={y_scaled.mean():.6f}, std={y_scaled.std():.6f}")
 
-            # ================= RF 基线探路 =================
-            logger.info(f"  [{name}] 正在运行 RF 基线测试...")
-            rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
-            rf_scores = cross_val_score(rf, X_scaled, y_scaled, cv=5, scoring='r2')
-            logger.info(f"  [{name}] 🌲 RF基线 R² = {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
-
-            # ★★★ 统一 kernel ★★★
+            # 构建核函数
             kernel = self._build_kernel(np.ones(n_dim), noise_level=0.1)
-            alpha_val = 0.0  # 噪声完全由 WhiteKernel 建模，alpha=0 避免双重计数
+            alpha_val = 0.0
             self.alpha_dict_[name] = alpha_val
 
             gp = GaussianProcessRegressor(
@@ -444,7 +466,7 @@ class SurrogateModel:
         logger.info("[CV] 开始交叉验证（注意：降维基于全数据，分数仅作参考）")
         kf = KFold(n_splits=cv, shuffle=True, random_state=42)
 
-        for i, name in enumerate(self.target_names):
+        for i, name in enumerate(self.output_names):
             y_i = self._get_y_column(y, i)
             active = self.active_dims_[name]
 
@@ -518,7 +540,7 @@ class SurrogateModel:
         # ----- 诊断图尺寸 -----
         diag_width, diag_height = _plot_config.get_figure_size(width_ratio, aspect_ratio=1.2)
 
-        for i, name in enumerate(self.target_names):
+        for i, name in enumerate(self.output_names):
             y_true = self._get_y_column(y, i)
             y_pred_scaled, y_std = self._predict_single(name, X_scaled, return_std=True)
             y_pred = self.scaler_y_dict[name].inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
@@ -577,10 +599,10 @@ class SurrogateModel:
             logger.warning("无法生成热力图：模型未训练")
             return
 
-        n_vars = len(self.feature_names)
+        n_vars = len(self.input_names)
         importance = {}
         
-        for name in self.target_names:
+        for name in self.output_names:
             # 优先使用降维前的原始长度尺度
             if name in self._pre_reduction_importance:
                 lengths = self._pre_reduction_importance[name]
@@ -612,8 +634,8 @@ class SurrogateModel:
         # 绘制热力图
         import seaborn as sns
         
-        var_names = self.feature_names
-        importance_matrix = np.array([importance[name] for name in self.target_names])
+        var_names = self.input_names
+        importance_matrix = np.array([importance[name] for name in self.output_names])
         
         # 获取绘图配置（_plot_config 已经是 PlotConfig 对象）
         fig_width, fig_height = _plot_config.get_figure_size('1', aspect_ratio=1.5)
@@ -624,7 +646,13 @@ class SurrogateModel:
         
         # 设置格式
         fmt = '.2f'
-        
+        # 定义输出变量英文到中文的映射
+        output_name_map = {
+            'mass_kg': '质量',
+            'max_deform_value': '最大变形',
+            'max_stress_value': '最大应力'
+        }
+        chinese_yticklabels = [output_name_map.get(name, name) for name in self.output_names]
         # 绘制热力图（强制标注文字为黑色）
         sns.heatmap(normalized_matrix, 
                     annot=True, 
@@ -632,7 +660,7 @@ class SurrogateModel:
                     cmap='RdYlGn_r',  # 红色=重要（应保留），绿色=不重要（应去除）
                     ax=ax,
                     xticklabels=var_names,
-                    yticklabels=self.target_names,
+                    yticklabels=chinese_yticklabels,
                     vmin=0, vmax=1,  # 颜色范围固定为 0-1
                     annot_kws={'color': 'black'})  # 强制标注文字为黑色
         
@@ -658,17 +686,17 @@ class SurrogateModel:
     def plot_sensitivity_and_main_effects(self, X, y, top_k=3, iteration=None):
         X_arr = self._to_array(X)
         n_vars = X_arr.shape[1]
-        var_names = self.feature_names
+        var_names = self.input_names
 
         importance = {}
-        for i, name in enumerate(self.target_names):
+        for i, name in enumerate(self.output_names):
             imp = self._get_full_importance(name, n_vars)
             importance[name] = imp / imp.sum()
 
         # ----- 敏感性条形图尺寸（全宽，宽高比 1.6） -----
         sens_width, sens_height = _plot_config.get_figure_size('1', aspect_ratio=1.6)
 
-        for i, name in enumerate(self.target_names):
+        for i, name in enumerate(self.output_names):
             imp = importance[name]
             suffix = f"_iter{iteration}" if iteration is not None else ""
 
@@ -704,7 +732,12 @@ class SurrogateModel:
                 axes_me[j].plot(grid, y_plot, 'b-')
                 # 单位处理
                 try:
-                    unit = DESIGN_VARS.get(var_names[var_i], ("", ""))[1]
+                    # 从 self.input_variables 中查找变量对应的单位
+                    unit = ""
+                    for var in self.input_variables:
+                        if var['name'] == var_names[var_i]:
+                            unit = var.get('unit', '')
+                            break
                 except NameError:
                     unit = ""
                 xlabel = f"{var_names[var_i]} ({unit})" if unit else var_names[var_i]
@@ -720,7 +753,7 @@ class SurrogateModel:
     # ===================== 二维/三维可视化 =====================
     def plot_2d_contour_and_surface(self, X, y, iteration=None, width_ratio_2d: str = '1/2', width_ratio_3d: str = '1'):
         X_arr = self._to_array(X)
-        var_names = self.feature_names
+        var_names = self.input_names
         n_vars = X_arr.shape[1]
         if n_vars < 2:
             return
@@ -729,7 +762,7 @@ class SurrogateModel:
         plot2d_width, plot2d_height = _plot_config.get_figure_size(width_ratio_2d, aspect_ratio=4/3)
         plot3d_width, plot3d_height = _plot_config.get_figure_size(width_ratio_3d, aspect_ratio=1)
 
-        for i, name in enumerate(self.target_names):
+        for i, name in enumerate(self.output_names):
             imp = self._get_full_importance(name, n_vars)
             top2 = np.argsort(imp)[-2:][::-1]
             v1, v2 = top2[0], top2[1]

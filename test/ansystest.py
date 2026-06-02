@@ -1,12 +1,13 @@
+import time
 from ansys.mechanical.core import launch_mechanical
 import json
 
 from ansys.mechanical.core import connect_to_mechanical
 # 启动 Mechanical（适配你的 ANSYS 251）
 # 秒连！！！
-mechanical = connect_to_mechanical(
+mechanical = launch_mechanical(
     ip="127.0.0.1",
-    port=10005,          # 👈 填第一步显示的端口
+    batch=False,
     transport_mode="insecure"
 )
 
@@ -29,7 +30,7 @@ def run_full_analysis():
         geometry_import_preferences = Ansys.ACT.Mechanical.Utilities.GeometryImportPreferences()
         geometry_import_preferences.ProcessNamedSelections = True
         geometry_import_preferences.NamedSelectionKey = "Color"
-        geometry_import.Import(r"F:\\code\\solid\\biye\\OMRDS\\src\\system2\\src\\drawer_stiffened6_1.stp", geometry_import_format, geometry_import_preferences)
+        geometry_import.Import(r"F:\\code\\solid\\biye\\OMRDS\\model\\drawer_basedback4.stp", geometry_import_format, geometry_import_preferences)
 
         # ===================== 材料导入 =====================
         xml_path = r"C:\\Users\\Administrator\\Desktop\\22ABS.xml"
@@ -109,34 +110,34 @@ def run_full_analysis():
         # solution.Solve(True)
 
         # ===================== 提取结果 =====================
-        total_mass = 0.0
-        density = 1050.0
-        for part in model.Geometry.Children:
-            bodies = part.GetChildren(DataModelObjectCategory.Body, True)
-            for body in bodies:
-                vol = body.Volume.Value
-                total_mass += vol * density
+        # total_mass = 0.0
+        # density = 1050.0
+        # for part in model.Geometry.Children:
+        #     bodies = part.GetChildren(DataModelObjectCategory.Body, True)
+        #     for body in bodies:
+        #         vol = body.Volume.Value
+        #         total_mass += vol * density
 
-        max_deform_q = total_deformation.Maximum   # 这是一个 Quantity 对象
-        max_stress_q = equivalent_stress.Maximum
-        max_strain_q = equivalent_strain.Maximum
+        # max_deform_q = total_deformation.Maximum   # 这是一个 Quantity 对象
+        # max_stress_q = equivalent_stress.Maximum
+        # max_strain_q = equivalent_strain.Maximum
 
-        return json.dumps({
-            "success": True,
-            "mass_kg": round(total_mass, 4),
-            "max_deform": {
-                "value": round(max_deform_q.Value, 6),
-                "unit": str(max_deform_q.Unit)
-            },
-            "max_stress": {
-                "value": round(max_stress_q.Value, 2),
-                "unit": str(max_stress_q.Unit)
-            },
-            "max_strain": {
-                "value": round(max_strain_q.Value, 8),
-                "unit": str(max_strain_q.Unit)
-            }
-        })
+        # return json.dumps({
+        #     "success": True,
+        #     "mass_kg": round(total_mass, 4),
+        #     "max_deform": {
+        #         "value": round(max_deform_q.Value, 6),
+        #         "unit": str(max_deform_q.Unit)
+        #     },
+        #     "max_stress": {
+        #         "value": round(max_stress_q.Value, 2),
+        #         "unit": str(max_stress_q.Unit)
+        #     },
+        #     "max_strain": {
+        #         "value": round(max_strain_q.Value, 8),
+        #         "unit": str(max_strain_q.Unit)
+        #     }
+        # })
     except Exception as e:
         return json.dumps({
             "success": False,
@@ -146,13 +147,14 @@ def run_full_analysis():
 # 必须调用一次函数
 run_full_analysis()
 """)
+while (1):
+    time.sleep(1)
+# data = json.loads(output)
 
-data = json.loads(output)
-
-if data["success"]:
-    print("Mass (kg):", data["mass_kg"])
-    print("Max deformation:", data["max_deform"]["value"], data["max_deform"]["unit"])
-    print("Max stress:", data["max_stress"]["value"], data["max_stress"]["unit"])
-    print("Max strain:", data["max_strain"]["value"], data["max_strain"]["unit"])
-else:
-    print("Failed:", data["error"])
+# if data["success"]:
+#     print("Mass (kg):", data["mass_kg"])
+#     print("Max deformation:", data["max_deform"]["value"], data["max_deform"]["unit"])
+#     print("Max stress:", data["max_stress"]["value"], data["max_stress"]["unit"])
+#     print("Max strain:", data["max_strain"]["value"], data["max_strain"]["unit"])
+# else:
+#     print("Failed:", data["error"])

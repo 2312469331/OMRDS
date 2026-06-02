@@ -1,0 +1,13 @@
+{
+    "kriging_time_sec": 11.160749197006226,
+    "autogluon_times_sec": {
+        "mass_kg": 708.2861652374268,
+        "max_deform_value": 623.679523229599,
+        "max_stress_value": 573.6990127563477
+    },
+    "tabpfn_times_sec": {
+        "mass_kg": 0.9587719440460205,
+        "max_deform_value": 0.6806118488311768,
+        "max_stress_value": 0.5975315570831299
+    }
+}

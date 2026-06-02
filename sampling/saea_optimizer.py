@@ -1,4 +1,5 @@
 # saea_optimizer.py
+
 import numpy as np
 from pymoo.core.problem import Problem
 from utils.logger import setup_logger
@@ -19,6 +20,11 @@ logger = setup_logger(__name__)
 from botorch.models.model import Model
 from botorch.posteriors import Posterior
 from config import STRESS_LIMIT_MULTIPLIER
+from joblib import Memory
+
+# 设置缓存目录
+cache_dir = './func_cache'
+memory = Memory(cache_dir, verbose=0)
 
 # ---- 轻量级后验，只存均值和方差 ----
 class FixedPosterior(Posterior):
@@ -95,42 +101,64 @@ def compute_ehvi_botorch(F_mean, F_sigma, base_front, ref_point):
     return ehvi_values
 
 class SurrogateProblem(Problem):
-    def __init__(self, surr_model, bounds, stress_limit=20e6, obj_indices=[0, 1], iteration=None):
+    def __init__(self, surr_model, bounds, objectives, constraints, iteration=None, soft_constraint=True):
+        """
+        objectives: list of str, 目标变量名列表
+        constraints: list of dict, 每个 dict 包含 name, limit, type (例如 {'name': 'max_stress_value', 'limit': 20e6})
+        """
         self.surr = surr_model
-        self.stress_limit = stress_limit
-        self.iteration = iteration  # 当前迭代次数
+        self.objectives = objectives
+        self.constraints = constraints
+        self.iteration = iteration
         n_var = len(bounds)
+        self.soft_constraint = soft_constraint
         self.xl_real = bounds[:, 0].copy()
         self.xu_real = bounds[:, 1].copy()
-
-        super().__init__(n_var=n_var, n_obj=len(obj_indices), n_ieq_constr=1,
+        n_obj = len(objectives)
+        n_ieq = len([c for c in constraints if c.get('type', '<=') in ('<=', '<')])
+        super().__init__(n_var=n_var, n_obj=n_obj, n_ieq_constr=n_ieq,
                          xl=np.zeros(n_var), xu=np.ones(n_var))
-
-        self.target_names = list(surr_model.models.keys())
-        self.obj_names = [self.target_names[i] for i in obj_indices]
 
     def _evaluate(self, X, out, *args, **kwargs):
         X_real = self.xl_real + X * (self.xu_real - self.xl_real)
         preds = self.surr.predict(X_real)
 
-        # ★ 直接使用物理目标值，不做任何归一化
-        F_real = np.column_stack([preds[name][0] for name in self.obj_names])
+        # 目标值（物理值）
+        F_real = np.column_stack([preds[name][0] for name in self.objectives])
         out["F"] = F_real
 
-        # 应力约束：前5轮使用 STRESS_LIMIT_MULTIPLIER 放宽约束，5轮后使用严格约束（multiplier=1）
-        # iteration 从0开始计数，前5轮（0-4）使用放宽约束，第5轮（5）及之后使用严格约束
-        if self.iteration is not None and self.iteration < 5:
-            multiplier = STRESS_LIMIT_MULTIPLIER
-        else:
-            multiplier = 1.0
-        
-        stress = preds['max_stress_value'][0]
-        out["G"] = (stress - self.stress_limit * multiplier).reshape(-1, 1)
+        # 约束值（支持 <= 和 >=）
+        G = []
+        for con in self.constraints:
+            name = con['name']
+            limit = con['limit']
+            con_type = con.get('type', '<=')   # 默认为 <=
+            value = preds[name][0]
 
-def nsga2_optimize(surr_model, bounds,
-                   pop_size=200, n_gen=100, stress_limit=20e6, iteration=None):
+            # 动态放宽：仅对 <= 类型的约束且在前5轮时放宽 limit（乘以 multiplier）
+            if self.soft_constraint and self.iteration is not None and self.iteration < 5 and con_type == '<=':
+                multiplier = STRESS_LIMIT_MULTIPLIER
+                limit = limit * multiplier
+            # 对于 >= 类型，不进行放宽（或可根据需求实现降低下限）
+
+            if con_type == '<=':
+                G.append(value - limit)          # 违反当 value > limit
+            elif con_type == '>=':
+                G.append(limit - value)          # 违反当 value < limit
+            else:
+                raise ValueError(f"不支持的约束类型: {con_type}")
+        out["G"] = np.column_stack(G) if G else None
+@memory.cache
+def nsga2_optimize(surr_model, bounds, objectives, constraints,
+                   pop_size=200, n_gen=100, iteration=None, soft_constraint=True):
+
+    """
+    objectives: list of str
+    constraints: list of dict, 每个 dict 至少包含 'name', 'limit'
+    """
     logger.info(f"第{iteration}轮优化开始-----------------------------------------------")
-    problem = SurrogateProblem(surr_model, bounds, stress_limit=stress_limit, iteration=iteration)
+    problem = SurrogateProblem(surr_model, bounds, objectives, constraints,
+                               iteration=iteration, soft_constraint=soft_constraint)
     # ==========================================
     # ✅ 每一轮用不同的、可复现的 SEED
     # ==========================================
@@ -162,38 +190,41 @@ def nsga2_optimize(surr_model, bounds,
     res = minimize(problem, algorithm, ('n_gen', n_gen), verbose=False)
     X_real = problem.xl_real + res.X * (problem.xu_real - problem.xl_real)
 
-    # ========== 诊断日志（不变） ==========
+    # ========== 诊断日志：动态处理所有约束 ==========
     if res.G is not None and len(res.G) > 0:
-        # 根据迭代次数确定实际使用的 multiplier
-        if iteration is not None and iteration < 5:
-            mult = STRESS_LIMIT_MULTIPLIER
-        else:
-            mult = 1.0
-        pred_stress = res.G[:, 0] + stress_limit * mult
-        feasible_mask = res.G[:, 0] <= 0
-        n_total = len(X_real)
-        n_feasible = feasible_mask.sum()
-        logger.info(f"[NSGA-II诊断] 输出Pareto点={n_total}, 可行点={n_feasible}, 不可行点={n_total - n_feasible}")
-        if n_feasible > 0:
-            feas_stress = pred_stress[feasible_mask]
-            # 根据迭代次数确定约束上限
-            if iteration is not None and iteration < 5:
-                constraint_limit = stress_limit * STRESS_LIMIT_MULTIPLIER
-            else:
-                constraint_limit = stress_limit
-            logger.info(f"  可行点应力范围: {feas_stress.min()/1e6:.1f} ~ {feas_stress.max()/1e6:.1f} MPa "
-                        f"(约束上限={constraint_limit/1e6:.0f}MPa)")
-        if n_total > n_feasible:
-            infeas_stress = pred_stress[~feasible_mask]
-            logger.info(f"  不可行点应力范围: {infeas_stress.min()/1e6:.1f} ~ {infeas_stress.max()/1e6:.1f} MPa")
+        for i, con in enumerate(constraints):
+            violation = res.G[:, i]
+            feasible_mask = violation <= 0
+            n_feasible = feasible_mask.sum()
+            logger.info(f"  约束 {con['name']}: 可行点 {n_feasible}/{len(violation)}")
+            if n_feasible > 0:
+                # 还原预测值（仅适用于 <= 型约束）
+                if con.get('type', '<=') == '<=':
+                    pred_vals = violation[feasible_mask] + con['limit']
+                    # 若迭代前5轮放宽，需考虑 multiplier（可扩展）
+                    logger.info(f"    可行点 {con['name']} 范围: [{pred_vals.min():.2e}, {pred_vals.max():.2e}]")
     else:
-        logger.warning("[NSGA-II诊断] 未找到解或无约束信息")
-    # ====================================
+        logger.warning("[NSGA-II诊断] 无约束信息")
+        # --- 计算所有约束的原始预测值（物理单位）---
+    pred_constraints = None
+    if res.G is not None and len(constraints) > 0:
+        pred_constraints = np.zeros_like(res.G)
+        for i, con in enumerate(constraints):
+            limit = con['limit']
+            con_type = con.get('type', '<=')
+            # 对于 <= 类型，考虑前5轮放宽
+            if soft_constraint and iteration is not None and iteration < 5 and con_type == '<=':
+                limit = limit * STRESS_LIMIT_MULTIPLIER
+                limit = limit * STRESS_LIMIT_MULTIPLIER
+            if con_type == '<=':
+                pred_constraints[:, i] = res.G[:, i] + limit
+            elif con_type == '>=':
+                pred_constraints[:, i] = limit - res.G[:, i]
+            else:
+                pred_constraints[:, i] = np.nan
 
-    preds = surr_model.predict(X_real)
-    pred_stress = preds['max_stress_value'][0]
-    
-    return X_real, res.F, pred_stress   # res.F 现在是物理值，pred_stress 是预测的应力值
+    # 返回：X物理值，目标值F，约束预测值矩阵，约束配置列表
+    return X_real, res.F, pred_constraints
 
 # ---------- 选点主函数 ----------
 def select_new_points(X_pareto, surr_model,
@@ -287,7 +318,8 @@ def select_new_points(X_pareto, surr_model,
     max_mass = mu_mass.max()
     min_deform = mu_deform.min()
     max_deform = mu_deform.max()
-
+    min_stress = mu_stress.min()        # ★ 新增：应力范围
+    max_stress = mu_stress.max()        # ★ 新增
     range_mass = max_mass - min_mass + 1e-10
     range_deform = max_deform - min_deform + 1e-10
 
@@ -300,6 +332,7 @@ def select_new_points(X_pareto, surr_model,
 
     sigma_mass_norm = sigma_mass / range_mass
     sigma_deform_norm = sigma_deform / range_deform
+    sigma_stress_norm = sigma_stress / (max_stress - min_stress + 1e-10)
     F_sigma_norm = np.column_stack([sigma_mass_norm, sigma_deform_norm])
 
     ref_point = np.array([1.1, 1.1])
@@ -347,7 +380,7 @@ def select_new_points(X_pareto, surr_model,
         logger.info(f"  [EHVI模式] 综合得分 = EHVI × 可行概率")
     else:
         # dHV 模式：开发+探索 × PoF
-        explore_obj_score = np.sqrt(sigma_mass_norm**2 + sigma_deform_norm**2)
+        explore_obj_score = np.sqrt(sigma_mass_norm**2 + sigma_deform_norm**2+sigma_stress_norm**2)
         explore_norm = explore_obj_score / (explore_obj_score.max() + 1e-10)
         raw_score = (alpha * delta_hv_norm) + ((1 - alpha) * explore_norm)
         effective_score = raw_score * prob_feasible
