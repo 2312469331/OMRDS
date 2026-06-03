@@ -244,7 +244,7 @@ TIMING_ENABLED = True  # 是否启用耗时记录
 # ========== 模型缓存配置 ==========
 USE_MODEL_CACHE = True  # 是否使用模型缓存（跳过重新训练）
 MODEL_CACHE_DIR = BASE_DIR / "models"  # 模型缓存目录
-SAVE_MODEL_TO_LOCAL = True  # 是否保存模型到本地
+SAVE_MODEL_TO_LOCAL = False  # 是否保存模型到本地
 
 # config.py
 import yaml

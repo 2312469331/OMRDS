@@ -31,26 +31,26 @@ logger = setup_logger("surrogate_training")
 LS_LOWER = 1.0           # length_scale 下限（原来1e-2太小，导致过拟合）
 LS_UPPER = 1e5           # length_scale 上限
 GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
-# LS_WALL_THRESHOLD 删掉，不再需要
 
 # GaussianProcessRegressor 全局参数
-GP_N_RESTARTS_OPTIMIZER_MAIN = 3      # 主训练时优化器重启次数
-GP_N_RESTARTS_OPTIMIZER_ARD_ALL = 3   # ARD降维全部剔除策略重启次数
-GP_N_RESTARTS_OPTIMIZER_ARD_ONE = 3    # ARD降维逐个剔除策略重启次数
+GP_N_RESTARTS_OPTIMIZER = 15         # 训练时优化器重启次数
 GP_RANDOM_STATE = 42                   # 随机种子，确保结果可复现
 
 class SurrogateModel:
     def __init__(self, input_variables, output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),
-                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=5.0, auto_reduction=True, nu=2.5):
+                 gap_min_ratio=GAP_MIN_RATIO, lml_tol=5.0, auto_reduction=True, nu=2.5, alpha=0.01,
+                 noise_level=0.1, white_noise_bounds=(4e-2, 1e5)):
         self.scaler_X = StandardScaler()
         self.scaler_y_dict = {}
         self.models = {}
+        self.white_noise_bounds = white_noise_bounds
         self.input_variables = input_variables
         self.output_variables = output_variables
         self.input_names = [var['name'] for var in input_variables]
         self.output_names = [var['name'] for var in output_variables]
         # 输出变量名（所有输出）→ 列表
-
+        self.alpha = alpha
+        self.noise_level = noise_level
         self.save_dir = save_dir
         self.dpi = dpi
         self.formats = formats
@@ -88,6 +88,9 @@ class SurrogateModel:
                 logger.warning("无法推断原始维度，使用目标数 %d 作为默认值", n_dim)
             self.active_dims_ = {name: list(range(n_dim)) for name in self.output_names}
             logger.warning("为旧模型补全属性 active_dims_，推断维度=%d", n_dim)
+        if not hasattr(self, 'noise_level'):
+            self.noise_level = 0.1
+            logger.warning("为旧模型补全属性 noise_level=0.1")
 
 
 
@@ -139,19 +142,21 @@ class SurrogateModel:
         """统一提取 y 的第 i 列，兼容 DataFrame 和 ndarray。"""
         return y.iloc[:, i].values if isinstance(y, pd.DataFrame) else y[:, i]
 
-    def _build_kernel(self, length_scale, noise_level=1):
+    def _build_kernel(self, length_scale, noise_level=0.1, noise_bounds=None, nu=None):
+        if noise_bounds is None:
+            noise_bounds = (1e-2, 1e5)  # 回退默认值
         ls = np.asarray(length_scale, dtype=float)
         n = len(ls)
-        return C(1.0,(1e-3, 1e3)) * Matern(
+        return C(1.0, (1e-3, 1e3)) * Matern(
             length_scale=ls,
             length_scale_bounds=[(LS_LOWER, LS_UPPER)] * n,
-            nu=self.nu
+            nu=(nu if nu is not None else self.nu)
         ) + WhiteKernel(
             noise_level=noise_level,
-            noise_level_bounds=(1e-5, 1e5)     # 收紧：归一化后 y 方差≈1
+            noise_level_bounds=noise_bounds      # 使用传入的 bounds
         )
 
-    def _ard_reduce(self, name, X_scaled, y_scaled, n_dim, initial_ls, initial_model, initial_lml, alpha_val):
+    def _ard_reduce(self, name, X_scaled, y_scaled, n_dim, initial_ls, initial_model, initial_lml, alpha_val, noise_bounds=None, nu=None):
         """动态ARD降维：迭代剔除无关维度，含"全部踢"→"逐个踢"回退策略。"""
         current_active = list(range(n_dim))
         current_ls = initial_ls.copy()
@@ -185,7 +190,9 @@ class SurrogateModel:
 
             new_kernel = self._build_kernel(
                 length_scale=keep_ls,
-                noise_level=self._extract_noise_level(current_model.kernel_) or 0.1
+                noise_level=self._extract_noise_level(current_model.kernel_) or 0.5,
+                noise_bounds=noise_bounds,
+                nu=nu
             )
 
             with warnings.catch_warnings():
@@ -193,7 +200,7 @@ class SurrogateModel:
                 gp_new = GaussianProcessRegressor(
                     kernel=new_kernel,
                     alpha=alpha_val,
-                    n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_ARD_ALL,
+                    n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER,
                     random_state=GP_RANDOM_STATE
                 )
                 gp_new.fit(X_active, y_scaled)
@@ -245,7 +252,9 @@ class SurrogateModel:
 
                     kern_one = self._build_kernel(
                         length_scale=keep_ls_one,
-                        noise_level=self._extract_noise_level(temp_model.kernel_) or 0.1
+                        noise_level=self._extract_noise_level(temp_model.kernel_) or 0.1,
+                        noise_bounds=noise_bounds,
+                        nu=nu
                     )
 
                     with warnings.catch_warnings():
@@ -253,7 +262,7 @@ class SurrogateModel:
                         gp_one = GaussianProcessRegressor(
                             kernel=kern_one,
                             alpha=alpha_val,
-                            n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_ARD_ONE,
+                            n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER,
                             random_state=GP_RANDOM_STATE
                         )
                         gp_one.fit(X_one, y_scaled)
@@ -284,10 +293,8 @@ class SurrogateModel:
                     logger.info(f"  [{name}] ✅ 逐个踢结果: 剔除{removed_one_by_one}, "
                                f"{n_dim}维→{len(current_active)}维")
                 else:
-                    logger.info(f"  [{name}] 🛑 逐个踢也无改善，停止降维")
-
-                stopped_reason = f"LML守门(第{round_num}轮,逐个踢)"
-                break
+                    stopped_reason = f"LML守门(第{round_num}轮,逐个踢无改善)"
+                    break
 
         self.active_dims_[name] = current_active
         self.models[name] = current_model
@@ -355,16 +362,47 @@ class SurrogateModel:
 
             logger.info(f"  [{name}] 原始 y: min={y_i.min():.6f}, max={y_i.max():.6f}, mean={y_i.mean():.6f}, std={y_i.std():.6f}")
             logger.info(f"  [{name}] 标准化后 y_scaled: min={y_scaled.min():.6f}, max={y_scaled.max():.6f}, mean={y_scaled.mean():.6f}, std={y_scaled.std():.6f}")
+            # ================= RF 基线探路 =================
+            from sklearn.ensemble import RandomForestRegressor
+            from sklearn.model_selection import cross_val_score
 
-            # 构建核函数
-            kernel = self._build_kernel(np.ones(n_dim), noise_level=0.1)
-            alpha_val = 0.0
+            logger.info(f"  [{name}] 正在运行 RF 基线测试...")
+            rf = RandomForestRegressor(n_estimators=100, random_state=GP_RANDOM_STATE, n_jobs=-1)
+            rf_scores = cross_val_score(rf, X_scaled, y_scaled, cv=5, scoring='r2')
+            logger.info(f"  [{name}] 🌲 RF基线 R² = {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
+            # =============================================
+            # 1. 先解析当前目标的 noise level
+            if isinstance(self.noise_level, dict):
+                cur_noise_level = self.noise_level.get(name, 0.1)
+            else:
+                cur_noise_level = self.noise_level
+            logger.info(f"  [{name}] 🎛️ 初始 noise_level={cur_noise_level:.4f} (方差σ²={cur_noise_level:.4f})")
+
+            # 2. 再解析 noise bounds
+            if isinstance(self.white_noise_bounds, dict):
+                cur_noise_bounds = self.white_noise_bounds.get(name, (4e-2, 1e5))
+            else:
+                cur_noise_bounds = self.white_noise_bounds
+
+            # 3. 再解析 nu
+            if isinstance(self.nu, dict):
+                cur_nu = self.nu.get(name, 2.5)
+            else:
+                cur_nu = self.nu
+
+            # 4. 再解析 alpha
+            if isinstance(self.alpha, dict):
+                alpha_val = self.alpha.get(name, 0.0)
+            else:
+                alpha_val = self.alpha
             self.alpha_dict_[name] = alpha_val
 
+            # 5. 最后构建核函数（只这一次）
+            kernel = self._build_kernel(np.ones(n_dim), noise_level=cur_noise_level, noise_bounds=cur_noise_bounds, nu=cur_nu)
             gp = GaussianProcessRegressor(
                 kernel=kernel,
                 alpha=alpha_val,
-                n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER_MAIN,
+                n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER,
                 random_state=GP_RANDOM_STATE
             )
 
@@ -416,8 +454,8 @@ class SurrogateModel:
 
                 if n_irrelevant > 0 and n_dim - n_irrelevant >= 2:
                     self._ard_reduce(name, X_scaled, y_scaled, n_dim,
-                                     final_lengths, gp, gp.log_marginal_likelihood_value_,
-                                     alpha_val)
+                                    final_lengths, gp, gp.log_marginal_likelihood_value_,
+                                    alpha_val, noise_bounds=cur_noise_bounds, nu=cur_nu)
                 else:
                     self.active_dims_[name] = list(range(n_dim))
             else:

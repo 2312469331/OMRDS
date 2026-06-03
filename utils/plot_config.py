@@ -41,7 +41,7 @@ SCI_LIMITS = (-2, 2)                 # 刻度数值超出 10⁻² ~ 10² 时使�
 SHOW_TITLE = False                   # 是否显示图标题
 SHOW_AXIS_LABELS = True              # 是否显示坐标轴标签
 SHOW_LEGEND = True                   # 是否显示图例
-SHOW_GRID = True                     # 是否显示网格
+SHOW_GRID = False                  # 是否显示网格
 SHOW_TICK_LABELS = True              # 是否显示刻度标签
 
 # ========================= 颜色配置 =========================

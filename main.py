@@ -192,11 +192,16 @@ def main():
                         import pickle
                         with open(model_path, 'rb') as f:
                             model = pickle.load(f)
-                        model._patch_missing_attributes()
+                        # model._patch_missing_attributes()
                         logger.info(f"模型加载完成")
                     else:
                         with time_context("surrogate_model_training", iteration=iteration, extra_info=f"samples={len(X_train)}"):
-                            model = SurrogateModel(input_variables=input_variables, output_variables=output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),)
+                            alpha={
+                                'max_stress_value': 0.1,   # 应力过拟合最严重，给大一点
+                                'mass_kg': 0.005,           # 质量也轻微过拟合，可以稍加
+                                # max_deform_value 不写，默认就是 0.0
+                            },
+                            model = SurrogateModel(input_variables=input_variables, alpha=alpha, output_variables=output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),)
                             model.fit(X_train, y_train)
                         
                         # 保存模型（根据配置决定是否保存）
@@ -214,11 +219,11 @@ def main():
                     r2_stress = 1 - np.sum((y_train['max_stress_value'].values - preds['max_stress_value'][0])**2) / np.sum((y_train['max_stress_value'].values - np.mean(y_train['max_stress_value'].values))**2)
 
                     logger.info(f"Training R²  - mass: {r2_mass:.4f}, deformation: {r2_deform:.4f}, stress: {r2_stress:.4f}")
-                    logger.info(f"CV      R²  - mass: {model.cv_r2_['mass_kg']:.4f}, deformation: {model.cv_r2_['max_deform_value']:.4f}, stress: {model.cv_r2_['max_stress_value']:.4f}")
-                    gap_mass   = r2_mass   - model.cv_r2_['mass_kg']
-                    gap_deform = r2_deform - model.cv_r2_['max_deform_value']
-                    gap_stress = r2_stress - model.cv_r2_['max_stress_value']
-                    logger.info(f"过拟合差距  - mass: {gap_mass:.4f}, deformation: {gap_deform:.4f}, stress: {gap_stress:.4f}  (越大越严重)")
+                    # logger.info(f"CV      R²  - mass: {model.cv_r2_['mass_kg']:.4f}, deformation: {model.cv_r2_['max_deform_value']:.4f}, stress: {model.cv_r2_['max_stress_value']:.4f}")
+                    # gap_mass   = r2_mass   - model.cv_r2_['mass_kg']
+                    # gap_deform = r2_deform - model.cv_r2_['max_deform_value']
+                    # gap_stress = r2_stress - model.cv_r2_['max_stress_value']
+                    # logger.info(f"过拟合差距  - mass: {gap_mass:.4f}, deformation: {gap_deform:.4f}, stress: {gap_stress:.4f}  (越大越严重)")
 
                     # 生成诊断图时用全数据模型
                     model.plot_diagnostics(X_train, y_train, iteration=iteration)
@@ -233,13 +238,13 @@ def main():
                     test_history.append(metrics)
                     # 2. 多目标优化
                     # 调用优化器
-                    X_pareto, F_pareto, constraints_used = nsga2_optimize(
+                    X_pareto, F_pareto, pred_constraints = nsga2_optimize(
                         model, bounds,
                         objectives=objective_names,
                         constraints=constraints,   # 从 config 读取的列表
                         iteration=iteration
                     )
-                    
+                    pred_stress=pred_constraints[0]
                     # 保存最后一次迭代的Pareto前沿结果
                     final_X_pareto = X_pareto
                     final_F_pareto = F_pareto
@@ -323,9 +328,12 @@ def main():
                     plot_predicted_pareto(F_pareto, iteration, stress_values=pred_stress, stress_limit=20e6)
                     
                     # ========== 绘制合并对比图（真实前沿 + 预测前沿）==========
-                    plot_combined_pareto(all_results, objective_names, stress_limit=20e6, iteration=iteration,
-                                        F_pareto_pred=F_pareto, stress_values_pred=pred_stress)
-
+                    # plot_combined_pareto(all_results, objective_names, stress_limit=20e6, iteration=iteration,
+                                        # F_pareto_pred=F_pareto, stress_values_pred=pred_stress)
+                    plot_combined_pareto(
+                    all_results, objective_names, constraints, iteration,
+                    F_pareto_pred=F_pareto, G_pareto_pred=pred_constraints
+                )
                     # ========== 将 Pareto 前沿写入 CSV ==========
                     save_pareto_front_to_csv(all_results, objective_names, stress_limit=20e6, 
                             iteration=iteration, save_dir="./pareto_csv", 
@@ -404,13 +412,13 @@ def main():
                         'r2_deform': r2_deform,
                         'r2_stress': r2_stress,
                         # ---- CV R² ----
-                        'cv_r2_mass': model.cv_r2_['mass_kg'],
-                        'cv_r2_deform': model.cv_r2_['max_deform_value'],
-                        'cv_r2_stress': model.cv_r2_['max_stress_value'],
-                        # ---- 过拟合差距 ----
-                        'overfit_gap_mass': gap_mass,
-                        'overfit_gap_deform': gap_deform,
-                        'overfit_gap_stress': gap_stress,
+                        # 'cv_r2_mass': model.cv_r2_['mass_kg'],
+                        # 'cv_r2_deform': model.cv_r2_['max_deform_value'],
+                        # 'cv_r2_stress': model.cv_r2_['max_stress_value'],
+                        # # ---- 过拟合差距 ----
+                        # 'overfit_gap_mass': gap_mass,
+                        # 'overfit_gap_deform': gap_deform,
+                        # 'overfit_gap_stress': gap_stress,
                         # ---- 新增点信息 ----
                         'new_mass_min': new_results['mass_kg'].min() if len(new_results) > 0 else None,
                         'new_deform_min': new_results['max_deform_value'].min() if len(new_results) > 0 else None,

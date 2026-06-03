@@ -10,7 +10,7 @@ TabPFN 进阶训练模块
 
 已弃用：RF-PFN（官方不再维护）
 """
-
+import torch
 import os
 import time
 import pandas as pd
@@ -23,7 +23,10 @@ except ImportError:
     from tabpfn_client import TabPFNRegressor
     print("⚠️ 使用 tabpfn_client（云端模式，不支持本地模型路径）")
     USE_LOCAL_TABPFN = False
-
+# from tabpfn           
+# from tabpfn_client  
+# from tabpfn_common_utils  
+# from tabpfn_extensions    
 # TabPFN API Key
 TABPFN_API_KEY = "REMOVED_SECRET"
 os.environ["TABPFN_API_KEY"] = TABPFN_API_KEY
@@ -43,7 +46,15 @@ AVAILABLE_MODELS = [
     "v2",             # TabPFN V2（旧版本）
 ]
 
-
+# 包装（保持与原接口一致）
+class WrappedPredictor:
+    def __init__(self, inner_model, feature_names):
+        self.inner_model = inner_model
+        self.feature_names = feature_names
+    def predict(self, X):
+        if hasattr(X, 'columns'):
+            return self.inner_model.predict(X[self.feature_names])
+        return self.inner_model.predict(X)
 def train_tabpfn_advanced(X_train, y_train, X_test, y_test, target_vars,
                          mode='basic', thinking_effort='high',
                          n_estimators=1, max_time=120, model_version='auto',
@@ -86,28 +97,22 @@ def train_tabpfn_advanced(X_train, y_train, X_test, y_test, target_vars,
             model = TabPFNRegressor(
                 model_path=final_model_path,
                 n_estimators=n_estimators,
-                device=device
+                device=device,
+                fit_mode="fit_with_cache",         # 缓存 Transformer KV，后续预测极快
             )
         else:
             model = TabPFNRegressor(
                 model_path=model_version,
                 n_estimators=n_estimators,
-                device=device
+                device=device,
+                fit_mode="fit_with_cache",         # 缓存 Transformer KV，后续预测极快
             )
 
         # 训练
         model.fit(X_train, y_train[target].values)
         train_times[target] = time.time() - start_time
 
-        # 包装（保持与原接口一致）
-        class WrappedPredictor:
-            def __init__(self, inner_model, feature_names):
-                self.inner_model = inner_model
-                self.feature_names = feature_names
-            def predict(self, X):
-                if hasattr(X, 'columns'):
-                    return self.inner_model.predict(X[self.feature_names])
-                return self.inner_model.predict(X)
+
 
         predictors[target] = WrappedPredictor(model, X_train.columns.tolist())
         print(f"  {target} 训练完成，耗时: {train_times[target]:.2f}秒")

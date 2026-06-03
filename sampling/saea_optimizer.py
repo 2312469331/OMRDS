@@ -148,7 +148,6 @@ class SurrogateProblem(Problem):
             else:
                 raise ValueError(f"不支持的约束类型: {con_type}")
         out["G"] = np.column_stack(G) if G else None
-@memory.cache
 def nsga2_optimize(surr_model, bounds, objectives, constraints,
                    pop_size=200, n_gen=100, iteration=None, soft_constraint=True):
 

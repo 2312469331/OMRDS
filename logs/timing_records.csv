@@ -1123,3 +1123,144 @@ timestamp,function_name,elapsed_time,iteration,extra_info
 2026-05-31 09:03:30.795455,run_doe_batch,151.0037,,samples=100
 2026-05-31 18:15:17.324148,run_doe_batch,5.5325,,samples=100
 2026-05-31 18:15:19.280495,main_function,7.9916,,
+2026-06-02 21:01:47.345210,batch_export_to_nx_async,86.5997,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:01:47.370027,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:01:47.700524,run_doe_batch,88.4889,,samples=100
+2026-06-02 21:01:58.923828,batch_export_to_nx_async,11.2111,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:01:58.948063,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:01:58.950133,generate_test_set,11.2491,,samples=100
+2026-06-02 21:02:31.167979,surrogate_model_training,32.2028,1,samples=99
+2026-06-02 21:02:34.249403,main_function,135.5397,,
+2026-06-02 21:03:34.851837,batch_export_to_nx_async,20.5206,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:03:34.878300,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:03:35.246661,run_doe_batch,23.6659,,samples=100
+2026-06-02 21:03:36.742961,generate_test_set,1.4951,,samples=100
+2026-06-02 21:03:39.748468,main_function,28.6702,,
+2026-06-02 21:05:10.770024,batch_export_to_nx_async,25.6481,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:05:10.795331,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:05:11.128238,run_doe_batch,27.0852,,samples=100
+2026-06-02 21:05:40.380497,batch_export_to_nx_async,11.1983,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:05:40.403817,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:05:40.406940,generate_test_set,29.2782,,samples=100
+2026-06-02 21:06:12.151585,surrogate_model_training,31.7321,1,samples=99
+2026-06-02 21:06:51.499561,main_function,127.9589,,
+2026-06-02 21:08:49.612306,batch_export_to_nx_async,25.5403,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:08:49.637651,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:08:49.969664,run_doe_batch,28.1958,,samples=100
+2026-06-02 21:09:04.937274,batch_export_to_nx_async,11.2298,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:09:04.961597,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:09:04.964410,generate_test_set,14.9947,,samples=100
+2026-06-02 21:09:37.102324,surrogate_model_training,32.1269,1,samples=99
+2026-06-02 21:11:00.522083,batch_export_to_nx_async,65.6519,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:11:00.545834,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 21:13:51.877809,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:13:51.882934,simulate_custom_params,237.0153,1,points=10
+2026-06-02 21:13:56.150790,main_function,334.8797,,
+2026-06-02 21:28:51.316547,batch_export_to_nx_async,25.7134,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:28:51.344603,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:28:51.685236,run_doe_batch,27.8548,,samples=100
+2026-06-02 21:29:40.103578,batch_export_to_nx_async,11.3204,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:29:40.127543,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:29:40.130768,generate_test_set,48.4450,,samples=100
+2026-06-02 21:30:11.866018,surrogate_model_training,31.7220,1,samples=99
+2026-06-02 21:30:41.090685,batch_export_to_nx_async,11.2248,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:30:41.115423,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:30:41.118322,simulate_custom_params,11.2551,1,points=10
+2026-06-02 21:30:44.700492,main_function,141.3730,,
+2026-06-02 21:31:34.746610,batch_export_to_nx_async,25.6250,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:31:34.773162,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:31:35.110236,run_doe_batch,26.0078,,samples=100
+2026-06-02 21:31:46.342253,batch_export_to_nx_async,11.2246,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:31:46.366307,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:31:46.369451,generate_test_set,11.2587,,samples=100
+2026-06-02 21:32:18.186926,surrogate_model_training,31.8069,1,samples=99
+2026-06-02 21:32:47.181591,batch_export_to_nx_async,11.2290,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:32:47.207242,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:32:47.209883,simulate_custom_params,11.2604,1,points=10
+2026-06-02 21:32:50.780349,main_function,102.1802,,
+2026-06-02 21:35:11.189087,batch_export_to_nx_async,25.5938,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:35:11.217029,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:35:11.560469,run_doe_batch,63.6565,,samples=100
+2026-06-02 21:36:23.230684,batch_export_to_nx_async,11.2900,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:36:23.257339,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:36:23.259943,generate_test_set,71.6985,,samples=100
+2026-06-02 21:36:54.992537,surrogate_model_training,31.7212,1,samples=99
+2026-06-02 21:37:24.122220,batch_export_to_nx_async,11.2047,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:37:24.146239,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:37:24.148845,simulate_custom_params,11.2334,1,points=10
+2026-06-02 21:38:47.206939,surrogate_model_training,82.2519,2,samples=109
+2026-06-02 21:43:51.973568,batch_export_to_nx_async,25.6037,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:43:52.011421,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:43:52.355727,run_doe_batch,26.0071,,samples=100
+2026-06-02 21:44:03.583313,batch_export_to_nx_async,11.2202,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:44:03.607261,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:44:03.610895,generate_test_set,11.2542,,samples=100
+2026-06-02 21:44:35.448751,surrogate_model_training,31.8256,1,samples=99
+2026-06-02 21:45:04.496546,batch_export_to_nx_async,11.1870,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:45:04.524435,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:45:04.529702,simulate_custom_params,11.2224,1,points=10
+2026-06-02 21:46:07.496480,surrogate_model_training,62.1452,2,samples=109
+2026-06-02 21:48:06.547251,batch_export_to_nx_async,72.7368,,"task_id=doe_20260518_215333_iter_2, samples=10"
+2026-06-02 21:48:06.592076,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 21:52:17.457884,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:52:17.469090,simulate_custom_params,323.6609,2,points=10
+2026-06-02 21:52:54.538549,surrogate_model_training,35.7515,3,samples=119
+2026-06-02 21:52:56.559860,main_function,570.7136,,
+2026-06-02 21:53:59.523409,batch_export_to_nx_async,25.5827,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 21:53:59.554077,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 21:53:59.931709,run_doe_batch,26.0135,,samples=100
+2026-06-02 21:55:04.439114,batch_export_to_nx_async,11.1998,,"task_id=iter_20260518_221408_iter_final_test, samples=100"
+2026-06-02 21:55:04.467870,run_batch_simulation_complete,0.0000,,"total=95, success=95"
+2026-06-02 21:55:04.470371,generate_test_set,64.5377,,samples=100
+2026-06-02 21:55:36.519991,surrogate_model_training,32.0377,1,samples=99
+2026-06-02 21:56:06.000573,batch_export_to_nx_async,11.1870,,"task_id=doe_20260518_215333_iter_1, samples=10"
+2026-06-02 21:56:06.025317,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:56:06.028048,simulate_custom_params,11.2174,1,points=10
+2026-06-02 21:57:06.959469,surrogate_model_training,60.1079,2,samples=109
+2026-06-02 21:57:35.725344,batch_export_to_nx_async,11.2038,,"task_id=doe_20260518_215333_iter_2, samples=10"
+2026-06-02 21:57:35.749993,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 21:57:35.752667,simulate_custom_params,11.2338,2,points=10
+2026-06-02 21:58:29.107768,surrogate_model_training,52.5246,3,samples=119
+2026-06-02 22:00:03.655394,batch_export_to_nx_async,70.9254,,"task_id=doe_20260518_215333_iter_3, samples=10"
+2026-06-02 22:00:03.683089,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:02:51.345533,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:02:51.351332,simulate_custom_params,238.6239,3,points=10
+2026-06-02 22:04:49.675512,surrogate_model_training,116.5008,4,samples=129
+2026-06-02 22:06:33.631061,batch_export_to_nx_async,56.8370,,"task_id=doe_20260518_215333_iter_4, samples=10"
+2026-06-02 22:06:33.658901,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:08:20.172137,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:08:20.175905,simulate_custom_params,163.3882,4,points=10
+2026-06-02 22:09:14.383177,surrogate_model_training,53.2842,5,samples=139
+2026-06-02 22:10:35.775592,batch_export_to_nx_async,56.3369,,"task_id=doe_20260518_215333_iter_5, samples=10"
+2026-06-02 22:10:35.806096,run_batch_simulation_start,0.0000,,"total=9, new=9"
+2026-06-02 22:12:09.297638,run_batch_simulation_complete,0.0000,,"total=9, success=9"
+2026-06-02 22:12:09.300768,simulate_custom_params,149.8646,5,points=10
+2026-06-02 22:12:52.172802,surrogate_model_training,42.0017,6,samples=148
+2026-06-02 22:14:38.639481,batch_export_to_nx_async,80.8586,,"task_id=doe_20260518_215333_iter_6, samples=10"
+2026-06-02 22:14:38.669124,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:16:28.961784,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:16:28.964316,simulate_custom_params,191.1880,6,points=10
+2026-06-02 22:17:37.083974,surrogate_model_training,67.2609,7,samples=158
+2026-06-02 22:19:02.788499,batch_export_to_nx_async,60.1706,,"task_id=doe_20260518_215333_iter_7, samples=10"
+2026-06-02 22:19:02.818283,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:20:48.687717,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:20:48.692454,simulate_custom_params,166.0776,7,points=10
+2026-06-02 22:22:06.000184,surrogate_model_training,76.2836,8,samples=168
+2026-06-02 22:23:27.449205,batch_export_to_nx_async,55.0782,,"task_id=doe_20260518_215333_iter_8, samples=10"
+2026-06-02 22:23:27.487105,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:25:06.767509,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:25:06.771067,simulate_custom_params,154.4038,8,points=10
+2026-06-02 22:26:32.084752,surrogate_model_training,84.4309,9,samples=178
+2026-06-02 22:27:50.626931,batch_export_to_nx_async,51.9572,,"task_id=doe_20260518_215333_iter_9, samples=10"
+2026-06-02 22:27:50.659460,run_batch_simulation_start,0.0000,,"total=9, new=9"
+2026-06-02 22:29:23.693611,run_batch_simulation_complete,0.0000,,"total=9, success=9"
+2026-06-02 22:29:23.696877,simulate_custom_params,145.0300,9,points=10
+2026-06-02 22:30:49.637276,surrogate_model_training,85.0422,10,samples=187
+2026-06-02 22:32:14.824982,batch_export_to_nx_async,58.0825,,"task_id=doe_20260518_215333_iter_10, samples=10"
+2026-06-02 22:32:14.860036,run_batch_simulation_start,0.0000,,"total=10, new=10"
+2026-06-02 22:33:57.673046,run_batch_simulation_complete,0.0000,,"total=10, success=10"
+2026-06-02 22:33:57.675830,simulate_custom_params,160.9355,10,points=10
+2026-06-02 22:34:01.780065,main_function,2428.3642,,
+2026-06-02 22:56:29.658279,batch_export_to_nx_async,335.4621,,"task_id=doe_20260518_215333, samples=100"
+2026-06-02 22:56:29.742923,run_batch_simulation_complete,0.0000,,"total=99, success=99"
+2026-06-02 22:56:30.443565,run_doe_batch,337.6640,,samples=100

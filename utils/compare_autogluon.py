@@ -95,7 +95,7 @@ TABPFN_MODEL_PATH = './tabpfn_3_weights'  # 本地模型路径
 # --- 绘图配置 ---
 PLOT_WIDTH_RATIO = '1/2'  # 图表宽度比例
 PLOT_DPI = 300  # 图表分辨率
-PLOT_FORMATS = ('png', 'pdf')  # 保存格式
+PLOT_FORMATS = ('png', 'pdf','svg')  # 保存格式
 SHOW_PLOTS = False  # 是否显示图表
 
 # --- 输出配置 ---
@@ -242,8 +242,29 @@ def train_kriging(X_train, y_train, design_vars, target_vars):
     
     print("\n=== 开始训练 Kriging 模型 ===")
     start_time = time.time()
-    
-    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=True,input_variables=input_variables,output_variables=output_variables)
+    alpha = {
+
+        'mass_kg': 0,
+        'max_deform_value': 0,
+        'max_stress_value': 0
+    }   # 结尾不要逗号
+    white_noise_bounds={
+        'mass_kg': (0.01, 1e1),            # 允许极低噪声，但保留限制
+        'max_stress_value': (0.1, 1e1),    # σ≥0.316，强力压制
+        'max_deform_value': (0.040, 1e1),   # 中等
+
+    }
+    noise_level={
+        'mass_kg': 0.1,          # 质量基本确定 → 低噪声
+        'max_deform_value': 0.2,  # 变形中等噪声
+        'max_stress_value': 0.3162,  # 应力高噪声
+    }
+    nu={
+    'mass_kg': 2.5,
+    'max_deform_value': 2.5,
+    'max_stress_value': 2.5,
+    }
+    model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=True,nu=nu,noise_level=noise_level,white_noise_bounds=white_noise_bounds,alpha=alpha,input_variables=input_variables,output_variables=output_variables)
     model.fit(X_train, y_train)
     
     # 生成 ARD 特征重要性热力图
@@ -388,8 +409,32 @@ def train_autogluon(X_train, y_train, X_test, y_test, target_vars, config='defau
         print(f"  {target} 训练完成，耗时: {train_times[target]:.2f}秒")
 
     return predictors, train_times, leaderboards, ensemble_weights, feature_importances
-def evaluate_model(model, X_test, y_test, model_name, is_kriging=True):
-    """评估模型性能"""
+def _find_pareto_front_mask(y):
+    """找出 Pareto 最优点的 mask（所有目标最小化）。
+    
+    Args:
+        y: DataFrame or ndarray, shape (n_samples, n_objectives)
+    
+    Returns:
+        boolean mask, True 表示该点是 Pareto 最优
+    """
+    costs = y.values if isinstance(y, pd.DataFrame) else np.asarray(y, dtype=float)
+    n = costs.shape[0]
+    is_efficient = np.ones(n, dtype=bool)
+    for i in range(n):
+        if is_efficient[i]:
+            # j 支配 i: 所有目标 <= 且至少一个 <
+            is_efficient[is_efficient] = np.any(costs[is_efficient] < costs[i], axis=1)
+            is_efficient[i] = True
+    return is_efficient
+
+
+def evaluate_model(model, X_test, y_test, model_name, is_kriging=True, mask=None):
+    """评估模型性能（若 mask 不为 None，则仅评估 mask 选中的子集）"""
+    if mask is not None:
+        X_test = X_test[mask]
+        y_test = y_test[mask]
+    
     results = {}
     
     if is_kriging:
@@ -565,28 +610,9 @@ def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_
 def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=None):
     """绘制模型对比图（充分利用 plot_config 配置）"""
     # 初始化配置
-    if PLOT_CONFIG_AVAILABLE:
-        config = PlotConfig(width_ratio='1/2')
-    else:
-        # 模拟一个简化的配置对象
-        class SimpleConfig:
-            save_dir = './plots'
-            data_dir = './data'
-            dpi = 300
-            formats = ('png', 'pdf')
-            show_title = True
-            show_axis_labels = True
-            show_legend = True
-            show_grid = True
-            show_tick_labels = True
-            def get_figure_size(self, width_ratio=None, aspect_ratio=None):
-                return (6, 4)
-            def save_figure(self, fig, base_name, formats=None, dpi=None):
-                os.makedirs(self.save_dir, exist_ok=True)
-                for fmt in formats or self.formats:
-                    plt.savefig(os.path.join(self.save_dir, f'{base_name}.{fmt}'),
-                                dpi=dpi or self.dpi, bbox_inches='tight')
-        config = SimpleConfig()
+
+    config = PlotConfig()
+
     
     targets = comparison_df['目标变量']
     x = np.arange(len(targets))
@@ -599,7 +625,7 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
         width = 0.35  # 两个模型时使用较宽的柱子
     
     # === R² 对比图（独立文件）===
-    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
+    fig_width, fig_height = config.get_figure_size(width_ratio='1',aspect_ratio=1.5)
     fig, ax = plt.subplots(figsize=(fig_width, fig_height))
     
     kriging_r2 = comparison_df['Kriging R²'].astype(float)
@@ -608,7 +634,7 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
     if has_tabpfn:
         tabpfn_r2 = comparison_df['TabPFN R²'].astype(float)
         bars1 = ax.bar(x - width, kriging_r2, width, label='Kriging', 
-                       color='#1f77b4', edgecolor='white', linewidth=0.5)
+                       color="#323536", edgecolor='white', linewidth=0.5)
         bars2 = ax.bar(x, autogluon_r2, width, label='AutoGluon', 
                        color='#ff7f0e', edgecolor='white', linewidth=0.5)
         bars3 = ax.bar(x + width, tabpfn_r2, width, label='TabPFN', 
@@ -663,13 +689,14 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
         for bar in bars:
             height = bar.get_height()
             ax.text(bar.get_x() + bar.get_width()/2., height + (y_max - y_min) * 0.01,
-                    f'{height:.2f}', ha='center', va='bottom', fontsize=7)
+                    f'{height:.2f}', ha='center', va='bottom')
     
     plt.tight_layout()
     config.save_figure(fig, 'model_comparison_r2')
     print(f"\nR² 对比图已保存至 {config.save_dir}/model_comparison_r2.*")
     plt.close()
-    
+    fig_width, fig_height = config.get_figure_size(width_ratio='1/3')
+
     # === RMSE 对比图（每个目标变量单独一张图）===
     for i, target in enumerate(targets):
         fig, ax = plt.subplots(figsize=(fig_width, fig_height))
@@ -729,62 +756,12 @@ def plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times=N
             # 使用坐标轴的缩放系数
             display_val = height / scale
             ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
-                    f'{display_val:.2f}', ha='center', va='bottom', fontsize=7)
+                    f'{display_val:.2f}', ha='center', va='bottom', )
         
         plt.tight_layout()
         config.save_figure(fig, f'model_comparison_rmse_{target}')
         print(f"RMSE 对比图已保存至 {config.save_dir}/model_comparison_rmse_{target}.*")
         plt.close()
-    
-    # === 训练时间对比图（每个目标变量单独一张图）===
-    for target in targets:
-        fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
-        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
-        
-        # 准备训练时间数据（使用短标签）
-        model_names = ['Kriging', 'AutoGluon']
-        times = [kriging_time, autogluon_times.get(target, 0)]
-        colors = ['#1f77b4', '#ff7f0e']
-        
-        if tabpfn_times:
-            model_names.append('TabPFN')
-            times.append(tabpfn_times.get(target, 0))
-            colors.append('#2ca02c')
-        
-        # 绘制柱状图
-        bar_positions = np.arange(len(model_names))
-        bar_width = 0.4 if len(model_names) == 2 else 0.3
-        bars = ax.bar(bar_positions, times, width=bar_width, 
-                      color=colors, edgecolor='white', linewidth=0.5)
-        
-        if config.show_axis_labels:
-            ax.set_ylabel('训练时间 (秒)')
-        if config.show_title:
-            ax.set_title(f'{target} - 训练时间对比')
-        if config.show_tick_labels:
-            ax.set_xticks(bar_positions)
-            ax.set_xticklabels(model_names)
-        if config.show_grid:
-            ax.grid(True, alpha=0.3, linestyle='--')
-        
-        # 自动调整 y 轴范围
-        max_val = max(times) if times else 1
-        ax.set_ylim(0, max_val * 1.15)
-        
-        # 在柱子上显示数值
-        for bar in bars:
-            height = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
-                    f'{height:.1f}', ha='center', va='bottom', fontsize=7)
-        
-        plt.tight_layout()
-        config.save_figure(fig, f'training_time_comparison_{target}')
-        print(f"训练时间对比图已保存至 {config.save_dir}/training_time_comparison_{target}.*")
-        plt.close()
-    
-    # 跳过原来的合并图
-    return
-    
 
 
 def plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors=None):
@@ -792,9 +769,9 @@ def plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_p
     if not PLOT_CONFIG_AVAILABLE:
         print("跳过残差图：plot_config 未加载")
         return
-    config = PlotConfig(width_ratio='1/2')
-    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
-    scatter_size = config.get_scatter_size(width_ratio='1/2')
+    config = PlotConfig(width_ratio='1/3')
+    fig_width, fig_height = config.get_figure_size(width_ratio='1/3')
+    scatter_size = config.get_scatter_size(width_ratio='1/3')
     targets = y_test.columns
     
     model_names = ['Kriging', 'AutoGluon']
@@ -844,9 +821,9 @@ def plot_pred_vs_true(autogluon_predictors, kriging_model, X_test, y_test, tabpf
     """绘制预测值 vs 真实值散点图（带 y=x 参考线）- 每个模型单独保存为一张图"""
     if not PLOT_CONFIG_AVAILABLE:
         return
-    config = PlotConfig(width_ratio='1/2')
-    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
-    scatter_size = config.get_scatter_size(width_ratio='1/2')
+    config = PlotConfig(width_ratio='1/3')
+    fig_width, fig_height = config.get_figure_size(width_ratio='1/3')
+    scatter_size = config.get_scatter_size(width_ratio='1/3')
     targets = y_test.columns
     
     model_names = ['Kriging', 'AutoGluon']
@@ -1020,6 +997,7 @@ def plot_pareto_fronts_for_models(X_train, y_train, X_test, y_test, design_vars,
                 
                 print(f"  Timing data saved to {timing_csv_path}")
             except Exception as e:
+                import traceback
                 print(f"Error generating Pareto front for {model_name}: {e}")
                 traceback.print_exc()
                 
@@ -1057,9 +1035,7 @@ def main():
 
     # 2. 训练 Kriging 模型
     kriging_model, kriging_time = train_kriging(X_train, y_train, design_vars, target_vars)
-    # 5. 评估 Kriging 模型
-    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
-    
+
     # 3. 训练 AutoGluon 模型（传统模型）
     autogluon_predictors, autogluon_times, leaderboards, ensemble_weights, feature_importances = \
         train_autogluon(X_train, y_train, X_test, y_test, target_vars)
@@ -1094,7 +1070,9 @@ def main():
         json.dump(timing_data, f, indent=4, ensure_ascii=False)
 
     print("训练时间已保存至 ./data/training_times.json")
-
+    # 5. 评估 Kriging 模型
+    kriging_results = evaluate_model(kriging_model, X_test, y_test, "Kriging", is_kriging=True)
+    
     # 6. 评估 AutoGluon 模型
     autogluon_results = evaluate_model(autogluon_predictors, X_test, y_test, "AutoGluon", is_kriging=False)
     
@@ -1105,6 +1083,7 @@ def main():
         tabpfn_results = None
 
     # 9. 绘制 Pareto 前沿图
+    
     plot_pareto_fronts_for_models(
         X_train, y_train, X_test, y_test, design_vars,
         kriging_model, autogluon_predictors, tabpfn_predictors
@@ -1119,10 +1098,128 @@ def main():
     # 10. 残差图和预测vs真实图
     plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)
     
-    # 11. 保存 AutoGluon 模型排行榜
+    # 11. 绘制训练时间和预测时间对比图（使用硬编码数据）
+    plot_training_time_comparison(
+        kriging_time=34.324373960494995,
+        autogluon_times={
+            'mass_kg': 841.476987361908,
+            'max_deform_value': 846.4776108264923,
+            'max_stress_value': 851.7957022190094
+        },
+        tabpfn_times={
+            'mass_kg': 1.272123098373413,
+            'max_deform_value': 0.49355578422546387,
+            'max_stress_value': 0.6005861759185791
+        }
+    )
+    
+    plot_prediction_time_comparison(
+        kriging_pred_time=4712.739100003091,
+        autogluon_pred_time=184421.4634000018,
+        tabpfn_pred_time=333337.5737999959
+    )
+    
+    # 12. 保存 AutoGluon 模型排行榜
     for target, leaderboard in leaderboards.items():
         leaderboard.to_csv(f'./data/autogluon_leaderboard_{target}.csv', index=False)
     print("\nAutoGluon 模型排行榜已保存至 ./data/")
+
+def plot_training_time_comparison(kriging_time, autogluon_times, tabpfn_times=None):
+    """绘制训练时间对比柱状图"""
+    if not PLOT_CONFIG_AVAILABLE:
+        print("跳过训练时间对比图：plot_config 未加载")
+        return
+    
+    config = PlotConfig()
+    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
+    
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+    
+    # 计算总训练时间
+    kriging_train_total = kriging_time
+    autogluon_train_total = sum(autogluon_times.values()) if autogluon_times else 0
+    tabpfn_train_total = sum(tabpfn_times.values()) if tabpfn_times else 0
+    
+    # 准备训练时间数据
+    model_names = ['Kriging', 'AutoGluon', 'TabPFN']
+    train_times = [kriging_train_total, autogluon_train_total, tabpfn_train_total]
+    train_colors = ['#1f77b4', '#ff7f0e', '#2ca02c']
+    
+    # 绘制训练时间柱状图
+    bar_positions = np.arange(len(model_names))
+    bars = ax.bar(bar_positions, train_times, width=0.6, 
+                  color=train_colors, edgecolor='white', linewidth=0.5)
+    
+    if config.show_axis_labels:
+        ax.set_ylabel('训练时间 (秒)')
+    if config.show_title:
+        ax.set_title('训练时间对比')
+    if config.show_tick_labels:
+        ax.set_xticks(bar_positions)
+        ax.set_xticklabels(model_names)
+    if config.show_grid:
+        ax.grid(True, alpha=0.3, linestyle='--', axis='y')
+    
+    # 自动调整 y 轴范围
+    max_train = max(train_times) if train_times else 1
+    ax.set_ylim(0, max_train * 1.15)
+    
+    # 在柱子上显示数值
+    for bar in bars:
+        height = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
+                f'{height:.1f}', ha='center', va='bottom')
+    
+    plt.tight_layout()
+    config.save_figure(fig, 'training_time_comparison')
+    print(f"训练时间对比图已保存至 {config.save_dir}/training_time_comparison.*")
+    plt.close()
+
+def plot_prediction_time_comparison(kriging_pred_time, autogluon_pred_time, tabpfn_pred_time):
+    """绘制预测时间对比柱状图"""
+    if not PLOT_CONFIG_AVAILABLE:
+        print("跳过预测时间对比图：plot_config 未加载")
+        return
+    
+    config = PlotConfig()
+    fig_width, fig_height = config.get_figure_size(width_ratio='1/2')
+    
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+    
+    # 准备预测时间数据（毫秒）
+    model_names = ['Kriging', 'AutoGluon', 'TabPFN']
+    pred_times_ms = [kriging_pred_time, autogluon_pred_time, tabpfn_pred_time]
+    pred_colors = ['#1f77b4', '#ff7f0e', '#2ca02c']
+    
+    # 绘制预测时间柱状图
+    bar_positions = np.arange(len(model_names))
+    bars = ax.bar(bar_positions, pred_times_ms, width=0.6, 
+                  color=pred_colors, edgecolor='white', linewidth=0.5)
+    
+    if config.show_axis_labels:
+        ax.set_ylabel('预测时间 (毫秒)')
+    if config.show_title:
+        ax.set_title('NSGA求解一次前沿预测时间对比')
+    if config.show_tick_labels:
+        ax.set_xticks(bar_positions)
+        ax.set_xticklabels(model_names)
+    if config.show_grid:
+        ax.grid(True, alpha=0.3, linestyle='--', axis='y')
+    
+    # 自动调整 y 轴范围
+    max_pred = max(pred_times_ms) if pred_times_ms else 1
+    ax.set_ylim(0, max_pred * 1.15)
+    
+    # 在柱子上显示数值
+    for bar in bars:
+        height = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width()/2., height * 1.02,
+                f'{height:.1f}', ha='center', va='bottom')
+    
+    plt.tight_layout()
+    config.save_figure(fig, 'prediction_time_comparison')
+    print(f"预测时间对比图已保存至 {config.save_dir}/prediction_time_comparison.*")
+    plt.close()
 
 if __name__ == "__main__":
     main()
