@@ -1,3 +1,155 @@
+
+```python
+{
+    'show_title': True/False,
+    'show_axis_labels': True/False,
+    'show_legend': True/False,
+    'show_grid': True/False,
+    'show_tick_labels': True/False
+}
+```
+
+这些键反映了 `PlotConfig` 内部的显示配置，用户可以根据这些标志来决定是否进行相应的自定义操作（尽管很多操作如网格、刻度标签等已经在 `apply_display_settings` 内部自动完成，但有时你可能需要额外控制，例如显式设置图例内容或轴标签文本）。
+
+下面给出**修正后的完整教程**，体现了这些键的用法。
+
+---
+
+## PlotConfig 极简用法指南（最终修正版）
+
+> **前提**：
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+然后
+`from utils.plot_config import PlotConfig` 已经自动配置好全局字体（中文宋体/英文 Times New Roman 等），无需手动设置字体大小。**代码中不要出现任何 `fontsize` 参数**。
+
+### 核心原则
+- 一个图形（`figure`）只包含一个坐标轴（`axes`），禁止使用 `plt.subplots(1, 2)` 拼图。
+- 每个图形单独保存为一个文件。
+- 所有字体样式由全局配置控制。
+
+### 1. 创建配置实例
+```python
+config = PlotConfig()
+```
+
+### 2. 获取图形尺寸
+```python
+width_ratio = '1/3'   # '1', '1/2', '1/3'
+figsize = config.get_figure_size(width_ratio=width_ratio, aspect_ratio=1.2)
+```
+
+### 3. 获取散点大小（需要时使用）
+```python
+scatter_s = config.get_scatter_size(width_ratio=width_ratio)
+```
+
+### 4. 创建图形并绘制
+```python
+fig, ax = plt.subplots(figsize=figsize)
+# 绘制数据，例如：
+ax.plot(x, y, ...)
+```
+
+### 5. 应用统一的显示设置并获取配置标志
+```python
+disp = config.apply_display_settings(ax)   # 返回字典
+# disp 包含：show_title, show_axis_labels, show_legend, show_grid, show_tick_labels
+```
+
+### 6. 根据标志自定义标题、标签、图例等（可选）
+```python
+if disp.get('show_title'):
+    ax.set_title('你的图表标题')
+
+if disp.get('show_axis_labels'):
+    ax.set_xlabel('X轴标签')
+    ax.set_ylabel('Y轴标签')
+
+if disp.get('show_legend'):
+    ax.legend(['数据标签'])
+
+# 网格和刻度标签通常已由 apply_display_settings 自动处理，
+# 但你也可以根据 disp.get('show_grid') 进行额外微调。
+```
+
+### 7. 保存图片
+```python
+config.save_figure(fig, 'unique_filename')   # 不含扩展名
+plt.close(fig)
+```
+
+---
+
+## 完整示例（两个独立图形）
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from utils.plot_config import PlotConfig
+
+config = PlotConfig()
+width_ratio = '1/2'
+
+# ---------- 图1：散点图 ----------
+fig1, ax1 = plt.subplots(figsize=config.get_figure_size(width_ratio, aspect_ratio=1.0))
+x1 = np.random.rand(50)
+y1 = np.random.rand(50)
+ax1.scatter(x1, y1, s=config.get_scatter_size(width_ratio), c='red')
+
+disp1 = config.apply_display_settings(ax1)
+if disp1.get('show_title'):
+    ax1.set_title('随机散点图')
+if disp1.get('show_axis_labels'):
+    ax1.set_xlabel('X 轴')
+    ax1.set_ylabel('Y 轴')
+if disp1.get('show_legend'):
+    ax1.legend(['点集'])
+
+config.save_figure(fig1, 'scatter_plot')
+plt.close(fig1)
+
+# ---------- 图2：曲线图 ----------
+fig2, ax2 = plt.subplots(figsize=config.get_figure_size(width_ratio, aspect_ratio=0.75))
+t = np.linspace(0, 10, 100)
+ax2.plot(t, np.sin(t), linewidth=2)
+
+disp2 = config.apply_display_settings(ax2)
+if disp2.get('show_title'):
+    ax2.set_title('正弦曲线')
+if disp2.get('show_axis_labels'):
+    ax2.set_xlabel('时间 (s)')
+    ax2.set_ylabel('幅度')
+if disp2.get('show_legend'):
+    ax2.legend(['sin(t)'])
+
+config.save_figure(fig2, 'sine_curve')
+plt.close(fig2)
+```
+
+---
+
+## 关于返回字典的说明
+
+| 键 | 含义 | 通常由谁处理 |
+|---|---|---|
+| `show_title` | 是否显示标题 | 用户根据此标志调用 `ax.set_title()` |
+| `show_axis_labels` | 是否显示轴标签 | 用户根据此标志调用 `ax.set_xlabel()` / `ax.set_ylabel()` |
+| `show_legend` | 是否显示图例 | 用户根据此标志调用 `ax.legend()` |
+| `show_grid` | 是否显示网格 | `apply_display_settings` 内部已根据此标志调用 `ax.grid()` |
+| `show_tick_labels` | 是否显示刻度标签 | `apply_display_settings` 内部已根据此标志设置 `ax.tick_params()` |
+
+大多数情况下，你只需要关心前三个标志（标题、轴标签、图例），因为网格和刻度标签已经由 `apply_display_settings` 自动处理。但如果你需要显式控制，也可以使用这些标志。
+
+---
+
+## 最终提醒
+- **永远不要**在 `set_xlabel`、`set_title`、`legend` 等函数中写入 `fontsize` 参数。
+- 每个图独立保存，不要共用 `figure`。
+
+按照这份指南，你可以轻松生成符合规范的单图文件。如果还有任何疑问，欢迎继续提问！
+
 # 绘图配置架构使用文档
 
 ## 📚 目录

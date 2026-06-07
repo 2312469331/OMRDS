@@ -65,7 +65,8 @@ def setup_matplotlibrc():
     """配置matplotlib全局参数：中文宋体，英文Times New Roman"""
     plt.rcParams.update({
         # ---- 字体（核心修改）----
-        'font.family': ['Times New Roman', 'SimSun'],   # 直接写列表，不走 serif 中转！
+        'font.family': 'serif',                                    # ← 填通用族名
+        'font.serif': ['SimSun', 'Times New Roman', 'DejaVu Sans'], # ← 在这里写字体列表
         'axes.unicode_minus': False,
         'mathtext.fontset': 'stix',                     # 数学公式与Times风格一致
 
@@ -176,7 +177,7 @@ class PlotConfig:
         
         # 其他自定义配置
         self.custom_config = kwargs
-        
+        setup_matplotlibrc()
         # 确保保存目录存在
         os.makedirs(self.save_dir, exist_ok=True)
         os.makedirs(self.data_dir, exist_ok=True)

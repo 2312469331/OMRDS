@@ -30,8 +30,8 @@ def clean_nx_failures_csv(deleted_files, dry_run=False):
     if not os.path.exists(csv_path):
         return 0
     
-    # 匹配 iter_数字_model_数字 模式（要删除）
-    iter_model_pattern = re.compile(r'iter_\d+_model_\d+', re.IGNORECASE)
+    # 匹配 iter_数字_model_数字 或 iterfinal_model_数字 模式（要删除）
+    iter_model_pattern = re.compile(r'iter(?:_\d+|final)_model_\d+', re.IGNORECASE)
     
     deleted_in_csv = 0
     remaining_lines = []
@@ -70,8 +70,8 @@ def clean_simulation_cache_csv(deleted_files, dry_run=False):
     if not os.path.exists(csv_path):
         return 0
     
-    # 匹配 iter_数字_model_数字 模式（要删除）
-    iter_model_pattern = re.compile(r'iter_\d+_model_\d+', re.IGNORECASE)
+    # 匹配 iter_数字_model_数字 或 iterfinal_model_数字 模式（要删除）
+    iter_model_pattern = re.compile(r'iter(?:_\d+|final)_model_\d+', re.IGNORECASE)
     
     deleted_in_csv = 0
     remaining_rows = []
@@ -133,8 +133,8 @@ def clean_simulation_failed_csv(deleted_files, dry_run=False):
     if not os.path.exists(csv_path):
         return 0, 0
     
-    # 匹配 iter_数字_model_数字 模式（要删除）
-    iter_model_pattern = re.compile(r'iter_\d+_model_\d+', re.IGNORECASE)
+    # 匹配 iter_数字_model_数字 或 iterfinal_model_数字 模式（要删除）
+    iter_model_pattern = re.compile(r'iter(?:_\d+|final)_model_\d+', re.IGNORECASE)
     
     csv_deleted_count = 0
     remaining_rows = []
@@ -200,8 +200,8 @@ def clean_step_files(base_path=None, dry_run=False):
         print(f"错误：目录不存在: {base_path}")
         return
     
-    # 匹配 iter_数字_model_数字 模式（要删除）
-    iter_model_pattern = re.compile(r'iter_\d+_model_\d+', re.IGNORECASE)
+    # 匹配 iter_数字_model_数字 或 iterfinal_model_数字 模式（要删除）
+    iter_model_pattern = re.compile(r'iter(?:_\d+|final)_model_\d+', re.IGNORECASE)
     
     deleted_count = 0
     kept_count = 0

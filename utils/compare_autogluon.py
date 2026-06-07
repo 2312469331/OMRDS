@@ -267,7 +267,7 @@ def train_kriging(X_train, y_train, design_vars, target_vars):
     model = SurrogateModel(save_dir="./plots/autogluon_compare",auto_reduction=True,nu=nu,noise_level=noise_level,white_noise_bounds=white_noise_bounds,alpha=alpha,input_variables=input_variables,output_variables=output_variables)
     model.fit(X_train, y_train)
     
-    # 生成 ARD 特征重要性热力图
+    # # 生成 ARD 特征重要性热力图
     model.plot_ard_importance_heatmap()
     
     train_time = time.time() - start_time
@@ -481,8 +481,12 @@ def evaluate_model(model, X_test, y_test, model_name, is_kriging=True, mask=None
 
 def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_times,
                     leaderboards, ensemble_weights, feature_importances,
-                    tabpfn_results=None, tabpfn_times=None):
-    """对比模型结果（支持 Kriging、AutoGluon、TabPFN）"""
+                    tabpfn_results=None, tabpfn_times=None,
+                    kriging_frontier=None, autogluon_frontier=None, tabpfn_frontier=None,
+                    n_frontier=None, n_total=None):
+    """对比模型结果（支持 Kriging、AutoGluon、TabPFN），含前沿区域精度"""
+    has_frontier = kriging_frontier is not None
+
     print("\n" + "="*60)
     if tabpfn_results:
         print("     Kriging vs AutoGluon vs TabPFN 性能对比")
@@ -490,7 +494,7 @@ def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_
         print("          Kriging vs AutoGluon 性能对比")
     print("="*60)
     
-    # 准备对比数据
+    # 准备对比数据（全量 + 前沿）
     comparison_data = []
     # 定义英文到中文的映射
     target_name_map = {
@@ -502,24 +506,45 @@ def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_
     for target in kriging_results.keys():
         kriging = kriging_results[target]
         autogluon = autogluon_results[target]
+
+        label = target_name_map.get(target, target)
         
         row = {
-            '目标变量': target_name_map.get(target, target),   # 这里替换为中文字符串
+            '目标变量': label,
+            '数据范围': '全量',
             'Kriging R²': f"{kriging['R2']:.4f}",
             'AutoGluon R²': f"{autogluon['R2']:.4f}",
             'Kriging RMSE': f"{kriging['RMSE']:.6f}",
             'AutoGluon RMSE': f"{autogluon['RMSE']:.6f}",
         }
-        
         if tabpfn_results:
             tabpfn = tabpfn_results[target]
             row['TabPFN R²'] = f"{tabpfn['R2']:.4f}"
             row['TabPFN RMSE'] = f"{tabpfn['RMSE']:.6f}"
-        
         comparison_data.append(row)
+
+        # 前沿区域行
+        if has_frontier:
+            kf = kriging_frontier.get(target)
+            af = autogluon_frontier.get(target)
+            row_f = {
+                '目标变量': '',
+                '数据范围': '前沿',
+                'Kriging R²': f"{kf['R2']:.4f}" if kf else '-',
+                'AutoGluon R²': f"{af['R2']:.4f}" if af else '-',
+                'Kriging RMSE': f"{kf['RMSE']:.6f}" if kf else '-',
+                'AutoGluon RMSE': f"{af['RMSE']:.6f}" if af else '-',
+            }
+            if tabpfn_results and tabpfn_frontier:
+                tf = tabpfn_frontier.get(target)
+                row_f['TabPFN R²'] = f"{tf['R2']:.4f}" if tf else '-'
+                row_f['TabPFN RMSE'] = f"{tf['RMSE']:.6f}" if tf else '-'
+            comparison_data.append(row_f)
     
     # 转换为 DataFrame 并打印
     comparison_df = pd.DataFrame(comparison_data)
+    if n_frontier is not None:
+        print(f"\n前沿区域: {n_frontier}/{n_total} 个测试点")
     print(comparison_df.to_string(index=False))
     
     # 打印训练时间对比
@@ -533,9 +558,40 @@ def compare_results(kriging_results, autogluon_results, kriging_time, autogluon_
             print(f"TabPFN {target}: {t:.2f}秒")
         print(f"TabPFN 总训练时间: {sum(tabpfn_times.values()):.2f}秒")
     
-    # 保存对比结果
+    # 保存对比结果（CSV 给人看）
     comparison_df.to_csv('./data/model_comparison_results.csv', index=False)
     print("\n对比结果已保存至 ./data/model_comparison_results.csv")
+
+    # 保存对比结果（JSON 给程序用，保留层级结构）
+    comparison_json = {}
+    if n_frontier is not None:
+        comparison_json["meta"] = {
+            "n_frontier": int(n_frontier),
+            "n_total": int(n_total),
+            "frontier_ratio": round(float(n_frontier) / float(n_total), 4) if n_total else 0
+        }
+    for target in kriging_results.keys():
+        entry = {
+            "full": dict(kriging_results[target]),
+        }
+        if has_frontier and kriging_frontier.get(target):
+            entry["frontier"] = dict(kriging_frontier[target])
+        model_entry = {
+            "Kriging": entry,
+            "AutoGluon": {"full": dict(autogluon_results[target])},
+        }
+        if has_frontier and autogluon_frontier.get(target):
+            model_entry["AutoGluon"]["frontier"] = dict(autogluon_frontier[target])
+        if tabpfn_results:
+            model_entry["TabPFN"] = {"full": dict(tabpfn_results[target])}
+            if has_frontier and tabpfn_frontier and tabpfn_frontier.get(target):
+                model_entry["TabPFN"]["frontier"] = dict(tabpfn_frontier[target])
+        comparison_json[target] = model_entry
+    
+    import json
+    with open('./data/model_comparison_results.json', 'w', encoding='utf-8') as f:
+        json.dump(comparison_json, f, indent=2, ensure_ascii=False)
+    print("对比结果已保存至 ./data/model_comparison_results.json")
     
     # 绘制对比图（传入 TabPFN 结果）
     plot_comparison(comparison_df, kriging_time, autogluon_times, tabpfn_times)
@@ -796,7 +852,7 @@ def plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_p
                 preds = predictor[target].predict(X_test)
             residuals = y_true - preds
             
-            ax.scatter(preds, residuals, alpha=0.6, s=scatter_size, color=model_color)
+            ax.scatter(preds, residuals, alpha=0.6, s=scatter_size, color=model_color, label=model_name)
             ax.axhline(y=0, color='r', linestyle='--', alpha=0.5)
             
             # 使用配置统一设置显示选项，并根据返回值决定是否显示元素
@@ -806,7 +862,9 @@ def plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_p
                 ax.set_xlabel('预测值')
                 ax.set_ylabel('残差')
             if display_settings['show_title']:
-                ax.set_title(f'{target} - {model_name} 残差')
+                ax.set_title(f'{target} - 残差')
+            if display_settings['show_legend']:
+                ax.legend()
             
             plt.tight_layout()
             filename = f'{target}_{model_name.lower()}_residuals'
@@ -1082,18 +1140,38 @@ def main():
     else:
         tabpfn_results = None
 
-    # 9. 绘制 Pareto 前沿图
-    
-    plot_pareto_fronts_for_models(
-        X_train, y_train, X_test, y_test, design_vars,
-        kriging_model, autogluon_predictors, tabpfn_predictors
-    )
+    # # ========== 前沿区域精度评估 ==========
+    # pareto_mask = _find_pareto_front_mask(y_test)
+    # n_frontier = pareto_mask.sum()
+    # n_total = len(y_test)
+    # print(f"    Pareto 前沿区域精度评估 ({n_frontier}/{n_total} 点)")
+    # print(f"{'='*60}")
 
-    # 8. 对比结果（包含三个模型）
+    # kriging_frontier = evaluate_model(
+    #     kriging_model, X_test, y_test, "Kriging(前沿)", is_kriging=True, mask=pareto_mask)
+    # autogluon_frontier = evaluate_model(
+    #     autogluon_predictors, X_test, y_test, "AutoGluon(前沿)", is_kriging=False, mask=pareto_mask)
+    # tabpfn_frontier = None
+    # if tabpfn_predictors is not None:
+    #     tabpfn_frontier = evaluate_model(
+    #         tabpfn_predictors, X_test, y_test, "TabPFN(前沿)", is_kriging=False, mask=pareto_mask)
+    # # =====================================
+
+    # # 9. 绘制 Pareto 前沿图
+    
+    # plot_pareto_fronts_for_models(
+    #     X_train, y_train, X_test, y_test, design_vars,
+    #     kriging_model, autogluon_predictors, tabpfn_predictors
+    # )
+
+    # 8. 对比结果（包含三个模型 + 前沿区域指标）
     compare_results(
         kriging_results, autogluon_results, kriging_time, autogluon_times,
         leaderboards, ensemble_weights, feature_importances,
-        tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times
+        tabpfn_results=tabpfn_results, tabpfn_times=tabpfn_times,
+        # kriging_frontier=kriging_frontier, autogluon_frontier=autogluon_frontier,
+        # tabpfn_frontier=tabpfn_frontier,
+        # n_frontier=n_frontier, n_total=n_total
     )
     # 10. 残差图和预测vs真实图
     plot_residuals(autogluon_predictors, kriging_model, X_test, y_test, tabpfn_predictors)

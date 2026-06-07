@@ -4,10 +4,13 @@ __pycache__/
 *.pyo
 *.pyd
 .Python
+*.docx
 # 日志文件
 *.log
 logs/*.log
 # 数据文件
+
+output_plots/
 data/step_files/
 tabpfn_3_weights/
 TabPFNModels/

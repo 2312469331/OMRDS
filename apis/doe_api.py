@@ -30,11 +30,11 @@ async def run_doe_batch_async(n_samples: int = None, export_root: str = None, n_
                           False: 显示窗口
                           True: 隐藏窗口后台运行
     """
-#     simulate_pareto_csv(
-#     csv_path=r"F:\code\solid\biye\OMRDS\src\system2\src\test\best_samples.csv",
-#     export_root=r"F:\code\solid\biye\OMRDS\src\system2\output\nx_export",
-#     n_workers=4,
-# )
+    # await simulate_pareto_csv_async(
+    # csv_path=r"F:\code\solid\biye\OMRDS\src\system2\src\data\validation_points_iterfinal.csv",
+    # export_root=r"F:\code\solid\biye\OMRDS\src\system2\output\nx_export",
+    # n_workers=4,
+    # )
     if n_samples is None:
         n_samples = DOE_SAMPLES
     if export_root is None:
@@ -263,7 +263,7 @@ async def simulate_pareto_csv_async(csv_path: str, export_root: str, n_workers: 
 
     # 4. NX批量导出（异步）
     task_id = f"pareto_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list, max_workers=n_workers,batch_size=3)
+    nx_response = await batch_export_to_nx_async(task_id, export_root, params_list)
 
     # 5. 筛选成功项
     success_items = [item for item in nx_response['detail'] if item['status'] == 'success']

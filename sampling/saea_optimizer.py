@@ -214,7 +214,6 @@ def nsga2_optimize(surr_model, bounds, objectives, constraints,
             # 对于 <= 类型，考虑前5轮放宽
             if soft_constraint and iteration is not None and iteration < 5 and con_type == '<=':
                 limit = limit * STRESS_LIMIT_MULTIPLIER
-                limit = limit * STRESS_LIMIT_MULTIPLIER
             if con_type == '<=':
                 pred_constraints[:, i] = res.G[:, i] + limit
             elif con_type == '>=':
@@ -379,7 +378,8 @@ def select_new_points(X_pareto, surr_model,
         logger.info(f"  [EHVI模式] 综合得分 = EHVI × 可行概率")
     else:
         # dHV 模式：开发+探索 × PoF
-        explore_obj_score = np.sqrt(sigma_mass_norm**2 + sigma_deform_norm**2+sigma_stress_norm**2)
+        # explore_obj_score = np.sqrt(sigma_mass_norm**2 + sigma_deform_norm**2+sigma_stress_norm**2)
+        explore_obj_score = np.sqrt(sigma_mass_norm**2 + sigma_deform_norm**2)
         explore_norm = explore_obj_score / (explore_obj_score.max() + 1e-10)
         raw_score = (alpha * delta_hv_norm) + ((1 - alpha) * explore_norm)
         effective_score = raw_score * prob_feasible

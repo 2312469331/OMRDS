@@ -255,7 +255,8 @@ def start_nx_server(host='localhost', port=9999, template_path=None,
                 try:
                     request = json.loads(data.decode('utf-8'))
                     log(f"收到请求: task_id={request.get('task_id')}, 样本数={len(request.get('params_list', []))}")
-                    response = process_request(request, the_session, work_part, log_func=log)
+                    response = process_request(request, the_session, work_part, conn, log_func=log)
+
                 except json.JSONDecodeError as e:
                     log(f"JSON解析错误: {e}")
                     response = {
@@ -294,7 +295,8 @@ def start_nx_server(host='localhost', port=9999, template_path=None,
         log_sender.close()
 
 
-def process_request(request, session, work_part, log_func=print):
+def process_request(request, session, work_part, conn, log_func=print):
+    
     task_id = request.get("task_id", "")
     export_root = request.get("export_root", "")
     file_type = request.get("file_type", "step")
@@ -326,6 +328,12 @@ def process_request(request, session, work_part, log_func=print):
     detail = []
     
     for local_idx, params in enumerate(params_list):
+        # ----- 发送心跳（单字节 \x00） -----
+        try:
+            conn.sendall(b'\x00')
+        except Exception:
+            log_func("客户端连接已断开，停止处理")
+            break
         original_idx = start_idx + local_idx  # 原始索引
         log_func(f"---------- 样本 {original_idx+1} (本地索引 {local_idx+1}/{len(params_list)}) 开始 ----------")
         log_func(f"参数内容: {params}")

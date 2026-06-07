@@ -30,7 +30,7 @@ logger = setup_logger("surrogate_training")
 # ★★★ 关键常量 ★★★
 LS_LOWER = 1.0           # length_scale 下限（原来1e-2太小，导致过拟合）
 LS_UPPER = 1e5           # length_scale 上限
-GAP_MIN_RATIO = 10.0          # 唯一的降维判定标准
+GAP_MIN_RATIO = 2.0          # 唯一的降维判定标准
 
 # GaussianProcessRegressor 全局参数
 GP_N_RESTARTS_OPTIMIZER = 15         # 训练时优化器重启次数
@@ -174,44 +174,43 @@ class SurrogateModel:
                 stopped_reason = "无无关维度"
                 break
 
-            if len(current_active) - len(current_irrelevant) < 2:
-                stopped_reason = "降维将低于2维"
-                break
-
             round_num += 1
             removed_this_round = current_irrelevant
             # 构建快速查找字典：原始维度 → length_scale
             active_to_ls = dict(zip(current_active, current_ls))
 
-            # ★★★ 策略：先试全部剔除 ★★★
-            keep = [d for d in current_active if d not in set(removed_this_round)]
-            X_active = X_scaled[:, keep]
-            keep_ls = [active_to_ls[d] for d in keep]
+            # ★★★ 策略：优先全部剔除（但低于2维时跳过，直接逐个踢）★★★
+            all_batch_ok = (len(current_active) - len(current_irrelevant) >= 2)
 
-            new_kernel = self._build_kernel(
-                length_scale=keep_ls,
-                noise_level=self._extract_noise_level(current_model.kernel_) or 0.5,
-                noise_bounds=noise_bounds,
-                nu=nu
-            )
+            if all_batch_ok:
+                keep = [d for d in current_active if d not in set(removed_this_round)]
+                X_active = X_scaled[:, keep]
+                keep_ls = [active_to_ls[d] for d in keep]
 
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", ConvergenceWarning)
-                gp_new = GaussianProcessRegressor(
-                    kernel=new_kernel,
-                    alpha=alpha_val,
-                    n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER,
-                    random_state=GP_RANDOM_STATE
+                new_kernel = self._build_kernel(
+                    length_scale=keep_ls,
+                    noise_level=self._extract_noise_level(current_model.kernel_) or 0.5,
+                    noise_bounds=noise_bounds,
+                    nu=nu
                 )
-                gp_new.fit(X_active, y_scaled)
 
-            new_lml = gp_new.log_marginal_likelihood_value_
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", ConvergenceWarning)
+                    gp_new = GaussianProcessRegressor(
+                        kernel=new_kernel,
+                        alpha=alpha_val,
+                        n_restarts_optimizer=GP_N_RESTARTS_OPTIMIZER,
+                        random_state=GP_RANDOM_STATE
+                    )
+                    gp_new.fit(X_active, y_scaled)
 
-            if new_lml >= current_lml - self.lml_tol:
+                new_lml = gp_new.log_marginal_likelihood_value_
+
+            if all_batch_ok and new_lml >= current_lml - self.lml_tol:
                 # ✅ 全部剔除成功
                 logger.info(f"  [{name}] 🔍 ARD第{round_num}轮: "
                            f"{len(current_active)}维→{len(keep)}维, "
-                           f"LML: {current_lml:.1f}→{new_lml:.1f} ✅ "
+                           f"LML: {current_lml:.6f}→{new_lml:.6f} (Δ={new_lml-current_lml:+.6f}) ✅ "
                            f"(剔除维度: {removed_this_round})")
                 logger.info(f"  [{name}] ✅ 核: {gp_new.kernel_}")
 
@@ -228,9 +227,13 @@ class SurrogateModel:
                 current_lml = new_lml
                 current_ls = new_ls
             else:
-                # ❌ 全部剔除LML恶化 → 逐个踢
-                logger.info(f"  [{name}] ⚠️ ARD第{round_num}轮: 全部剔除LML恶化 "
-                           f"({current_lml:.1f}→{new_lml:.1f}), 改为逐个踢")
+                # ❌ 全部剔除失败（LML恶化或低于2维跳过）→ 逐个踢
+                if not all_batch_ok:
+                    logger.info(f"  [{name}] ℹ️ ARD第{round_num}轮: "
+                               f"全部踢({len(current_irrelevant)}维)将低于2维, 改为逐个踢")
+                else:
+                    logger.info(f"  [{name}] ⚠️ ARD第{round_num}轮: 全部剔除LML恶化 "
+                               f"({current_lml:.6f}→{new_lml:.6f}), 改为逐个踢")
 
                 removed_one_by_one = []
                 temp_active = list(current_active)
@@ -301,11 +304,14 @@ class SurrogateModel:
 
         still_irrelevant = (self._find_irrelevant_dims(current_ls)
                             if isinstance(current_ls, np.ndarray) else [])
+        ls_str = (f"ls={np.array2string(np.asarray(current_ls), precision=2, separator=', ')}"
+                  if isinstance(current_ls, np.ndarray) else "")
         logger.info(f"  [{name}] 🏁 动态ARD降维: {n_dim}维→{len(current_active)}维 "
-                   f"({round_num}轮, 原因: {stopped_reason})"
+                   f"({round_num}轮, 原因: {stopped_reason}) "
+                   f"{ls_str}"
                    f"{' ⚠️仍有残余' if still_irrelevant else ' ✅干净'}")
 
-    def fit(self, X, y):
+    def fit(self, X, y,iteration=None):
         """
         训练代理模型。
         X: DataFrame 或 ndarray。若为 DataFrame，只提取 self.input_names 指定的列（按该顺序）；
@@ -313,6 +319,8 @@ class SurrogateModel:
         y: DataFrame 或 ndarray。若为 DataFrame，只提取 self.output_names 指定的列（按该顺序）；
         若为 ndarray，则假设列顺序与 self.output_names 一致。
         """
+        if iteration is None:
+          logger.info(f"---------------------- 开始训练第{iteration}轮代理模型--------------")
         # 1. 确保输入输出名称已预设
         if self.input_names is None:
             raise ValueError("input_names 未在初始化时指定，无法训练。")

@@ -446,7 +446,7 @@ async def send_request_to_nx(instance: NXServiceInstance, cache, task_queue: asy
                 if not chunk:
                     logger.info(f"[{attempt}] 响应接收完成，总大小: {len(response_data)} 字节")
                     break
-                response_data += chunk
+                response_data += chunk.replace(b'\x00', b'')
 
             # 解析响应（不变）
             response = json.loads(response_data.decode('utf-8'))

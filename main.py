@@ -186,7 +186,28 @@ def main():
                     # 模型缓存逻辑
                     model_path = os.path.join(MODEL_CACHE_DIR, f"surrogate_iter{iteration}.pkl")
                     os.makedirs(MODEL_CACHE_DIR, exist_ok=True)
-                    
+                    alpha = {
+
+                        'mass_kg': 0,
+                        'max_deform_value': 0,
+                        'max_stress_value': 0
+                    }   # 结尾不要逗号
+                    white_noise_bounds={
+                        'mass_kg': (0.01, 1e1),            # 允许极低噪声，但保留限制
+                        'max_stress_value': (0.1, 1e1),    # σ≥0.316，强力压制
+                        'max_deform_value': (0.040, 1e1),   # 中等
+
+                    }
+                    noise_level={
+                        'mass_kg': 0.1,          # 质量基本确定 → 低噪声
+                        'max_deform_value': 0.2,  # 变形中等噪声
+                        'max_stress_value': 0.3162,  # 应力高噪声
+                    }
+                    nu={
+                    'mass_kg': 2.5,
+                    'max_deform_value': 2.5,
+                    'max_stress_value': 2.5,
+                    }
                     if USE_MODEL_CACHE and os.path.exists(model_path):
                         logger.info(f"跳过训练，直接加载已保存的模型: {model_path}")
                         import pickle
@@ -196,13 +217,9 @@ def main():
                         logger.info(f"模型加载完成")
                     else:
                         with time_context("surrogate_model_training", iteration=iteration, extra_info=f"samples={len(X_train)}"):
-                            alpha={
-                                'max_stress_value': 0.1,   # 应力过拟合最严重，给大一点
-                                'mass_kg': 0.005,           # 质量也轻微过拟合，可以稍加
-                                # max_deform_value 不写，默认就是 0.0
-                            },
-                            model = SurrogateModel(input_variables=input_variables, alpha=alpha, output_variables=output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'),)
-                            model.fit(X_train, y_train)
+
+                            model = SurrogateModel(input_variables=input_variables, output_variables=output_variables, save_dir="./plots", dpi=300, formats=('png', 'pdf','svg'), alpha=alpha, white_noise_bounds=white_noise_bounds, noise_level=noise_level, nu=nu,auto_reduction=False)
+                            model.fit(X_train, y_train,iteration=iteration)
                         
                         # 保存模型（根据配置决定是否保存）
                         if SAVE_MODEL_TO_LOCAL:
@@ -244,7 +261,7 @@ def main():
                         constraints=constraints,   # 从 config 读取的列表
                         iteration=iteration
                     )
-                    pred_stress=pred_constraints[0]
+                    pred_stress=pred_constraints[:, 0]
                     # 保存最后一次迭代的Pareto前沿结果
                     final_X_pareto = X_pareto
                     final_F_pareto = F_pareto
@@ -819,30 +836,22 @@ def generate_test_set(export_root, n_workers=None, test_design_csv="data/test_de
             existing_task_id = test_df['task_id'].dropna().unique()[0]
             logger.info(f"检测到已有测试集设计点，task_id: {existing_task_id}")
             
-            # 询问用户是否覆盖
-            while True:
-                try:
-                    choice = input(f"已存在测试集(task_id: {existing_task_id})，是否覆盖重新生成? (y/n): ").strip().lower()
-                    if choice in ['y', 'n']:
-                        need_regenerate = (choice == 'y')
-                        break
-                    print("请输入 'y' 或 'n'")
-                except KeyboardInterrupt:
-                    print("\n操作已取消")
-                    raise
+            # 询问用户是否覆盖（除了 'y' 之外的所有输入都按 'n' 处理）
+            try:
+                choice = input(f"已存在测试集(task_id: {existing_task_id})，是否覆盖重新生成? (y/n): ").strip().lower()
+                need_regenerate = (choice == 'y')
+            except KeyboardInterrupt:
+                print("\n操作已取消")
+                raise
         else:
             logger.info("CSV存在但无task_id")
-            # 询问用户是否重新生成
-            while True:
-                try:
-                    choice = input("CSV存在但无task_id，是否重新生成? (y/n): ").strip().lower()
-                    if choice in ['y', 'n']:
-                        need_regenerate = (choice == 'y')
-                        break
-                    print("请输入 'y' 或 'n'")
-                except KeyboardInterrupt:
-                    print("\n操作已取消")
-                    raise
+            # 询问用户是否重新生成（除了 'y' 之外的所有输入都按 'n' 处理）
+            try:
+                choice = input("CSV存在但无task_id，是否重新生成? (y/n): ").strip().lower()
+                need_regenerate = (choice == 'y')
+            except KeyboardInterrupt:
+                print("\n操作已取消")
+                raise
     
     # 2. 重新生成或使用现有数据
     if need_regenerate:
@@ -953,6 +962,41 @@ def validate_pareto_predictions(X_pareto, F_pareto, pred_stress, model, design_v
     
     logger.info(f"满足应力约束的点数: {len(X_feasible)}")
     
+    # ========== 前沿剪裁：过滤边际收益极低的点 ==========
+    def filter_by_quantiles_simple(F_feasible, mass_keep_ratio=0.5, deform_keep_ratio=0.5):
+        """
+        分别用分位数裁剪两端：
+        - 保留质量最小的 mass_keep_ratio 比例的点（删除质量最大的部分）
+        - 在剩余点中保留变形最小的 deform_keep_ratio 比例的点（删除变形最大的部分）
+        最终保留的点数 ≈ 原始点 × mass_keep_ratio × deform_keep_ratio。
+        """
+        N = len(F_feasible)
+        
+        # 1. 按质量排序，保留质量最小的 mass_keep_ratio 部分
+        n_mass = max(2, int(N * mass_keep_ratio))
+        mass_order = np.argsort(F_feasible[:, 0])
+        keep_mass_idx = mass_order[:n_mass]            # 在原始数组中的索引
+        F_after_mass = F_feasible[keep_mass_idx]
+        
+        # 2. 在余下的点中，按变形排序，保留变形最小的 deform_keep_ratio 部分
+        n_deform = max(2, int(len(F_after_mass) * deform_keep_ratio))
+        deform_order = np.argsort(F_after_mass[:, 1])
+        keep_final_local = deform_order[:n_deform]     # 在 F_after_mass 中的位置
+        kept_idx = keep_mass_idx[keep_final_local]     # 映射回原始数组的索引
+        
+        return kept_idx
+    # 对目标进行归一化后再剪裁
+    # 在应力可行点筛选之后
+    kept_idx = filter_by_quantiles_simple(
+        F_feasible,
+        mass_keep_ratio=0.5,    # 只保留质量最小的 50%
+        deform_keep_ratio=0.5   # 再从剩余点保留变形最小的 50%
+    )
+    X_feasible = X_feasible[kept_idx]
+    F_feasible = F_feasible[kept_idx]
+    stress_feasible = stress_feasible[kept_idx]
+    logger.info(f"剪裁后保留的点数: {len(X_feasible)}")
+    
     # 选择策略
     selected_indices = []
     selection_reasons = []
@@ -967,7 +1011,6 @@ def validate_pareto_predictions(X_pareto, F_pareto, pred_stress, model, design_v
             selection_reasons.append(f"质量最小_{i+1}")
     
     # 2. 选择5个变形最小的点
-    deform_idx = objective_vars[1]  # 假设第二个目标是变形
     deform_sorted = np.argsort(F_feasible[:, 1])
     for i in range(min(5, len(deform_sorted))):
         idx = deform_sorted[i]
