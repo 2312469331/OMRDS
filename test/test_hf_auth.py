@@ -9,7 +9,7 @@ import os
 
 # ========== Hugging Face 配置 ==========
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
-os.environ['HF_TOKEN'] = 'REMOVED_SECRET'
+# HF_TOKEN 从系统环境变量读取（运行前在终端设置：set HF_TOKEN=你的token）
 
 print(f"🌐 HF_ENDPOINT: {os.environ.get('HF_ENDPOINT')}")
 print(f"🔑 HF_TOKEN 设置: {'是' if os.environ.get('HF_TOKEN') else '否'}")

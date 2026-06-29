@@ -36,13 +36,12 @@ output_variables_names = [var['name'] for var in output_variables]
 # ========== 国内镜像配置 ==========
 # 设置 Hugging Face 镜像站（国内高速下载 TabPFN 等模型）
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
-# 设置 Hugging Face 令牌（用于访问受限模型如 REALTABPFN-V2.5）
-os.environ['HF_TOKEN'] = 'REMOVED_SECRET'
+# HF_TOKEN 从系统环境变量读取（运行前在终端设置：set HF_TOKEN=你的token）
 print(f"📦 Hugging Face 镜像地址: {os.environ.get('HF_ENDPOINT')}")
 
 # ========== TabPFN API Key 设置 ==========
-# 使用 Prior Labs 的 API Key 来调用 TabPFN
-TABPFN_API_KEY = "REMOVED_SECRET"
+# 从系统环境变量读取（运行前在终端设置：set TABPFN_API_KEY=你的key）
+TABPFN_API_KEY = os.environ.get('TABPFN_API_KEY', '')
 
 import sys
 import time
