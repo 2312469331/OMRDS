@@ -812,6 +812,93 @@ def plot_predicted_pareto(F_pareto, iteration, save_dir="./pareto_plots",
     plt.close()
 
 
+def plot_colored_pareto(F_pareto, stress_values, iteration, save_dir="./pareto_plots",
+                        show_plot=False, config: PlotConfig = None,
+                        width_ratio: str = '1/2', model_name=None):
+    """
+    绘制彩色帕累托前沿图：质量 vs 变形，应力用颜色表示（美观版）
+    """
+    if config is None:
+        config = PlotConfig()
+    
+    if F_pareto is None or len(F_pareto) == 0:
+        return
+    
+    config.save_dir = save_dir
+    os.makedirs(config.save_dir, exist_ok=True)
+    
+    x_pred = F_pareto[:, 0]  # 质量
+    y_pred = F_pareto[:, 1]  # 变形
+    
+    fig, ax = plt.subplots(figsize=config.get_figure_size(width_ratio, aspect_ratio=1.2))
+    
+    # 创建自定义颜色映射：蓝 -> 绿 -> 红（无白色中间色）
+    from matplotlib.colors import LinearSegmentedColormap
+    # 蓝→青→绿→黄→橙→红，高饱和但不刺眼，和图里风格对齐
+    colors = [
+        (0.0, 0.2, 0.8),   # 深蓝（低应力）
+        (0.0, 0.7, 0.9),   # 亮青色
+        (0.2, 0.8, 0.6),   # 柔和的青绿色
+        (0.9, 0.8, 0.2),   # 暖黄色
+        (1.0, 0.5, 0.0),   # 橙色
+        (0.9, 0.1, 0.1)    # 暗红色（高应力）
+    ]
+    custom_cmap = LinearSegmentedColormap.from_list('VividRainbow', colors, N=256)
+
+    scatter = ax.scatter(
+        x_pred, y_pred, 
+        s=config.get_scatter_size(width_ratio) * 1.2, 
+        c=stress_values, 
+        cmap=custom_cmap,
+        alpha=0.95,  # 稍微提高一点不透明度，颜色更鲜亮
+        edgecolors='none',  # 去掉描边，和图里的圆润感一致
+        zorder=2
+    )
+    
+    # 添加颜色条
+    cbar = plt.colorbar(scatter, ax=ax, orientation='vertical', pad=0.1)
+    
+    # 应用显示设置
+    disp = config.apply_display_settings(ax)
+    
+    # 根据配置标志设置轴标签
+    if disp.get('show_axis_labels'):
+        ax.set_xlabel('质量 (kg)', fontsize=12)
+        ax.set_ylabel('变形 (m)', fontsize=12)
+        cbar.set_label('应力 (Pa)', fontsize=12)
+    
+    # 根据配置标志设置标题
+    if disp.get('show_title'):
+        ax.set_title(f'预测帕累托前沿 (第 {iteration} 轮)', fontsize=14)
+    
+    # 标准坐标轴样式（不分离）
+    ax.spines['right'].set_visible(False)
+    ax.spines['top'].set_visible(False)
+    
+    # 优化网格（只显示水平网格）
+    ax.grid(True, alpha=0.2, linestyle='--', axis='y')
+    
+    # 自动调整坐标轴范围（留边距）
+    x_min, x_max = x_pred.min(), x_pred.max()
+    y_min, y_max = y_pred.min(), y_pred.max()
+    x_pad = (x_max - x_min) * 0.1 if (x_max - x_min) > 0 else 0.1
+    y_pad = (y_max - y_min) * 0.1 if (y_max - y_min) > 0 else 0.001
+    ax.set_xlim(x_min - x_pad, x_max + x_pad)
+    ax.set_ylim(y_min - y_pad, y_max + y_pad)
+    
+    plt.tight_layout()
+    
+    # 生成文件名
+    if model_name:
+        base_name = f'colored_pareto_{model_name.lower()}_iter{iteration}' if iteration > 0 else f'colored_pareto_{model_name.lower()}_initial'
+    else:
+        base_name = f'colored_pareto_iter{iteration}' if iteration > 0 else 'colored_pareto_initial'
+    config.save_figure(fig, base_name)
+    
+    if show_plot:
+        plt.show()
+    plt.close()
+
 # ========== 测试指标相关绘图 ==========
 
 

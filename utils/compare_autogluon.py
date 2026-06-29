@@ -1264,18 +1264,18 @@ def plot_prediction_time_comparison(kriging_pred_time, autogluon_pred_time, tabp
     
     fig, ax = plt.subplots(figsize=(fig_width, fig_height))
     
-    # 准备预测时间数据（毫秒）
+    # 准备预测时间数据（转换为秒）
     model_names = ['Kriging', 'AutoGluon', 'TabPFN']
-    pred_times_ms = [kriging_pred_time, autogluon_pred_time, tabpfn_pred_time]
+    pred_times_s = [t / 1000 for t in [kriging_pred_time, autogluon_pred_time, tabpfn_pred_time]]
     pred_colors = ['#1f77b4', '#ff7f0e', '#2ca02c']
     
     # 绘制预测时间柱状图
     bar_positions = np.arange(len(model_names))
-    bars = ax.bar(bar_positions, pred_times_ms, width=0.6, 
+    bars = ax.bar(bar_positions, pred_times_s, width=0.6, 
                   color=pred_colors, edgecolor='white', linewidth=0.5)
     
     if config.show_axis_labels:
-        ax.set_ylabel('预测时间 (毫秒)')
+        ax.set_ylabel('预测时间 (秒)')
     if config.show_title:
         ax.set_title('NSGA求解一次前沿预测时间对比')
     if config.show_tick_labels:
@@ -1285,7 +1285,7 @@ def plot_prediction_time_comparison(kriging_pred_time, autogluon_pred_time, tabp
         ax.grid(True, alpha=0.3, linestyle='--', axis='y')
     
     # 自动调整 y 轴范围
-    max_pred = max(pred_times_ms) if pred_times_ms else 1
+    max_pred = max(pred_times_s) if pred_times_s else 1
     ax.set_ylim(0, max_pred * 1.15)
     
     # 在柱子上显示数值

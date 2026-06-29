@@ -85,6 +85,9 @@ plt.close(fig)
 ## 完整示例（两个独立图形）
 
 ```python
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import matplotlib.pyplot as plt
 import numpy as np
 from utils.plot_config import PlotConfig

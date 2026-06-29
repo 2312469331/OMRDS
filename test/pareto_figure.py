@@ -13,26 +13,28 @@ width_ratio = '1/2'          # 半栏宽度，可根据实际版面调整
 # ================================================================
 #  图1: Pareto前沿与支配关系 (对应原 fig1)
 # ================================================================
-figsize1 = config.get_figure_size(width_ratio=width_ratio, aspect_ratio=1.2)
+figsize1 = config.get_figure_size(width_ratio=width_ratio, aspect_ratio=1)
 fig1, ax1 = plt.subplots(figsize=figsize1)
 
-# --- 生成Pareto前沿（1/4圆弧） ---
+# --- 生成Pareto前沿（凸向原点） ---
 t = np.linspace(0, 1, 50)
 pf_x = t
-pf_y = 1 - np.sqrt(1 - t**2)
+pf_y = (1 - t**0.5)**2          # 凸向原点的前沿
 
 # 在前沿右上方生成被支配解
 np.random.seed(42)
 n_dom = 60
 dom_x = np.random.uniform(0, 1.0, n_dom)
-pf_y_at_dom_x = 1 - np.sqrt(1 - dom_x**2)
-dom_y = pf_y_at_dom_x + np.random.uniform(0.15, 0.8, n_dom)
+pf_y_at_dom_x = (1 - dom_x**0.5)**2   # 与之对应的前沿y值
+dom_y = pf_y_at_dom_x + np.random.uniform(0.05, 0.5, n_dom)  # 偏移量适当减小
+
+
 
 # 前沿上取8个代表点
 idx_pf = np.linspace(0, len(pf_x)-1, 8, dtype=int)
 pf_pts_x, pf_pts_y = pf_x[idx_pf], pf_y[idx_pf]
 
-scatter_s = config.get_scatter_size(width_ratio)   # 获取散点大小
+scatter_s = config.get_scatter_size(width_ratio)
 
 ax1.scatter(dom_x, dom_y, c='#A9CCE3', s=scatter_s, edgecolors='#5DADE2',
             linewidths=0.8, label='被支配解', zorder=3, alpha=0.8)
@@ -41,8 +43,9 @@ ax1.plot(pf_x, pf_y, color='#C0392B', linewidth=2.8, linestyle='-',
 ax1.scatter(pf_pts_x, pf_pts_y, c='#E74C3C', s=scatter_s*1.6, edgecolors='#922B21',
             linewidths=1.5, label='帕累托最优解', zorder=5)
 
-# 支配关系标注
-x1, y1 = 0.25, 0.33
+# 支配关系标注（x1在前沿，x2在右上方，符合最小化支配）
+x1 = 0.25
+y1 = (1 - x1**0.5)**2   # 约 0.0668
 x2, y2 = 0.55, 0.70
 ax1.scatter([x1], [y1], c='#E74C3C', s=scatter_s*1.6, edgecolors='#922B21', linewidths=1.5, zorder=6)
 ax1.scatter([x2], [y2], c='#A9CCE3', s=scatter_s, edgecolors='#5DADE2', linewidths=0.8, zorder=6)
@@ -59,17 +62,17 @@ ax1.text(mid_x, mid_y, r'$\mathbf{x}_1 \prec \mathbf{x}_2$',
                    edgecolor='#F39C12', alpha=0.9),
          ha='center', va='center', zorder=8)
 
-ax1.text(x1+0.03, y1-0.06, r'$\mathbf{x}_1$',
+ax1.text(x1-0.05, y1-0.06, r'$\mathbf{x}_1$',
          color='#922B21', fontweight='bold')
 ax1.text(x2+0.03, y2+0.03, r'$\mathbf{x}_2$',
          color='#2471A3', fontweight='bold')
 
-# 可行域阴影
+# 可行域阴影（前沿右上方）
 ax1.fill_between(pf_x, pf_y, 1.5, alpha=0.06, color='#2C3E50', zorder=1)
 ax1.text(0.75, 0.95, '可行区域', color='#7F8C8D',
          ha='center', va='center', fontstyle='italic')
 
-# --- 应用统一显示设置，根据标志添加标题、标签、图例 ---
+# --- 统一显示设置 ---
 disp1 = config.apply_display_settings(ax1)
 if disp1.get('show_title'):
     ax1.set_title('帕累托支配与帕累托前沿', fontweight='bold')
@@ -79,9 +82,9 @@ if disp1.get('show_axis_labels'):
 if disp1.get('show_legend'):
     ax1.legend(loc='upper right', framealpha=0.95, edgecolor='gray')
 
-# 其他特定样式（非字体相关）
+# 坐标轴范围（适配新前沿）
 ax1.set_xlim(-0.05, 1.15)
-ax1.set_ylim(-0.05, 1.35)
+ax1.set_ylim(-0.05, 1.15)  # 上限改成1.15，贴合0→1范围
 ax1.set_aspect('equal')
 
 # 保存并关闭
@@ -91,7 +94,7 @@ plt.close(fig1)
 # ================================================================
 #  图2(a): 快速非支配排序 (原左子图，独立保存)
 # ================================================================
-figsize2a = config.get_figure_size(width_ratio=width_ratio, aspect_ratio=0.9)
+figsize2a = config.get_figure_size(width_ratio=width_ratio, aspect_ratio=1)
 fig2a, ax2a = plt.subplots(figsize=figsize2a)
 
 np.random.seed(2024)
@@ -140,11 +143,11 @@ for k, front in enumerate(fronts[:4]):
     ax2a.scatter(f1_f, f2_f, c=c, s=scatter_s, edgecolors='black', lw=0.8,
                  marker=mk, label=lb, zorder=5, alpha=0.9)
 
-ax2a.annotate('', xy=(3.5, 5.0), xytext=(0.5, 1.0),
-              arrowprops=dict(arrowstyle='->', color='#7F8C8D', lw=2.0,
+ax2a.annotate('', xy=(2.5, 3.0), xytext=(0.5, 1),
+              arrowprops=dict(arrowstyle='->', color="#D42D10", lw=2.0,
                              connectionstyle='arc3,rad=0.2'))
-ax2a.text(2.3, 2.5, '剥离方向', color='#7F8C8D',
-          ha='center', fontstyle='italic', rotation=32)
+ax2a.text(2.3, 2.8, '剥离方向', color="#DB2518",
+          ha='center', fontstyle='italic', rotation=32,zorder=8)
 
 disp2a = config.apply_display_settings(ax2a)
 if disp2a.get('show_title'):
@@ -220,9 +223,9 @@ if disp2b.get('show_axis_labels'):
 if disp2b.get('show_legend'):
     ax2b.legend(loc='upper right', framealpha=0.95)
 
-ax2b.set_aspect('equal')
-ax2b.set_xlim(-0.08, 1.18)
-ax2b.set_ylim(-0.08, 1.15)
+# ax2b.set_aspect('equal')
+# ax2b.set_xlim(-0.08, 1.18)
+# ax2b.set_ylim(-0.08, 1.15)
 
 config.save_figure(fig2b, 'fig2_2b_nsga2_crowding_distance')
 plt.close(fig2b)

@@ -295,7 +295,22 @@ class PlotConfig:
         should_show_legend = show_legend if show_legend is not None else self.show_legend
         should_show_grid = show_grid if show_grid is not None else self.show_grid
         should_show_tick_labels = show_tick_labels if show_tick_labels is not None else self.show_tick_labels
-        
+        # """
+        # 设置坐标轴为「箭头线」样式：
+        # - 隐藏上、右边框
+        # - 左下边框保留并在末端加箭头
+        # """
+        # # 隐藏上、右框线
+        # ax.spines['top'].set_visible(False)
+        # ax.spines['right'].set_visible(False)
+
+        # # 让左下轴正常显示（默认就是 True，这里显式写更清晰）
+        # ax.spines['left'].set_visible(True)
+        # ax.spines['bottom'].set_visible(True)
+
+        # # 在坐标轴末端画黑色箭头
+        # ax.plot(1, 0, ">k", transform=ax.get_yaxis_transform(), clip_on=False)
+        # ax.plot(0, 1, "^k", transform=ax.get_xaxis_transform(), clip_on=False)
         # 应用网格设置
         if should_show_grid:
             ax.grid(True, alpha=DEFAULT_GRID_ALPHA, color=DEFAULT_GRID_COLOR)

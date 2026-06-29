@@ -17,6 +17,7 @@ import os
 from utils.plot_config import PlotConfig
 from utils.visualization import (
     plot_all_results,
+    plot_colored_pareto,
     plot_validation_scatter,
     plot_pareto_with_extremes,
     plot_pareto_front,
@@ -350,7 +351,9 @@ def main():
                     plot_combined_pareto(
                     all_results, objective_names, constraints, iteration,
                     F_pareto_pred=F_pareto, G_pareto_pred=pred_constraints
-                )
+                    )
+                    # ========== 绘制彩色帕累托前沿（质量vs变形，应力着色）==========
+                    plot_colored_pareto(F_pareto, pred_stress, iteration)
                     # ========== 将 Pareto 前沿写入 CSV ==========
                     save_pareto_front_to_csv(all_results, objective_names, stress_limit=20e6, 
                             iteration=iteration, save_dir="./pareto_csv", 
@@ -499,17 +502,20 @@ def main():
             # Play notification sound when simulation completes
             try:
                 import winsound
-                # Soft success chime (Windows-style) - gentle and pleasant
-                winsound.Beep(800, 150)   # Lower pitch, short
-                winsound.Beep(1000, 200)  # Rising tone
-                winsound.Beep(1200, 250)  # Higher, longer
+                # Play custom WAV file
+                wav_path = r'D:\360安全浏览器下载\英特尔.wav'
+                if os.path.exists(wav_path):
+                    winsound.PlaySound(wav_path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                else:
+                    # Fallback to beep sounds if WAV file not found
+                    winsound.Beep(800, 150)
+                    winsound.Beep(1000, 200)
+                    winsound.Beep(1200, 250)
             except ImportError:
                 # Fallback for non-Windows systems
                 try:
-                    # Try to play system bell
                     os.system('echo -e "\\a"')
                 except:
-                    # If all methods fail, just log a message
                     logger.info("Simulation completed successfully!")
 
 def kill_ansys_processes():

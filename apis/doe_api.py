@@ -30,11 +30,11 @@ async def run_doe_batch_async(n_samples: int = None, export_root: str = None, n_
                           False: 显示窗口
                           True: 隐藏窗口后台运行
     """
-    # await simulate_pareto_csv_async(
-    # csv_path=r"F:\code\solid\biye\OMRDS\src\system2\src\data\validation_points_iterfinal.csv",
-    # export_root=r"F:\code\solid\biye\OMRDS\src\system2\output\nx_export",
-    # n_workers=4,
-    # )
+    await simulate_pareto_csv_async(
+    csv_path=r"F:\code\solid\biye\OMRDS\src\system2\src\data\three.csv",
+    export_root=r"F:\code\solid\biye\OMRDS\src\system2\output\nx_export",
+    n_workers=4,
+    )
     if n_samples is None:
         n_samples = DOE_SAMPLES
     if export_root is None:

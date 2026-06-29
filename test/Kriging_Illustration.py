@@ -1,25 +1,18 @@
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF, ConstantKernel
+from utils.plot_config import PlotConfig
 
 # ============================================
-# 设置中文字体
+# 初始化 PlotConfig
 # ============================================
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Arial Unicode MS']
-plt.rcParams['axes.unicode_minus'] = False
-
-# ============================================
-# 字体大小配置（在此处手动调整）
-# ============================================
-FONT_SIZE_TITLE       = 14
-FONT_SIZE_LABEL       = 13
-FONT_SIZE_LEGEND      = 11
-FONT_SIZE_TICK        = 11
-FONT_SIZE_ANNOTATION  = 10
-
-# 如果需要，也可以控制基础全局字体
-plt.rcParams['font.size'] = FONT_SIZE_LABEL
+config = PlotConfig()
+width_ratio = '1/2'  # 使用全宽度
 
 # ============================================
 # 1. 定义真实函数（用于生成"仿真数据"）
@@ -51,7 +44,7 @@ y_pred, y_std = gp.predict(X_test, return_std=True)
 # ============================================
 # 4. 绘图
 # ============================================
-fig, ax = plt.subplots(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=config.get_figure_size(width_ratio, aspect_ratio=1.5))
 
 # (1) 置信带
 ax.fill_between(X_test.ravel(),
@@ -66,7 +59,7 @@ ax.plot(X_test.ravel(), y_true, 'k--', linewidth=1.5, label='真实函数 $f(x)$
 ax.plot(X_test.ravel(), y_pred, 'b-', linewidth=2.0, label='Kriging 预测均值 $\\hat{y}(x)$', zorder=4)
 
 # (4) 训练样本
-ax.scatter(X_train.ravel(), y_train, c='red', s=100, zorder=5,
+ax.scatter(X_train.ravel(), y_train, c='red', s=config.get_scatter_size(width_ratio) * 1.5, zorder=5,
            edgecolors='black', linewidths=1.2, label='训练样本点', marker='D')
 
 # ============================================
@@ -77,7 +70,7 @@ x_unc = X_test[idx_max_unc, 0]
 ax.annotate('样本稀疏区域\n不确定性较大',
             xy=(x_unc, y_pred[idx_max_unc] + 2 * y_std[idx_max_unc]),
             xytext=(x_unc + 0.12, y_pred[idx_max_unc] + 2 * y_std[idx_max_unc] + 0.35),
-            fontsize=FONT_SIZE_ANNOTATION, color='#D32F2F', weight='bold',
+            color='#D32F2F', weight='bold',
             arrowprops=dict(arrowstyle='->', color='#D32F2F', lw=1.5))
 
 idx_min_unc = np.argmin(y_std)
@@ -85,23 +78,30 @@ x_cer = X_test[idx_min_unc, 0]
 ax.annotate('样本密集区域\n不确定性较小',
             xy=(x_cer, y_pred[idx_min_unc] - 2 * y_std[idx_min_unc]),
             xytext=(x_cer + 0.10, y_pred[idx_min_unc] - 2 * y_std[idx_min_unc] - 0.45),
-            fontsize=FONT_SIZE_ANNOTATION, color='#1565C0', weight='bold',
+            color='#1565C0', weight='bold',
             arrowprops=dict(arrowstyle='->', color='#1565C0', lw=1.5))
 
 # ============================================
-# 6. 图表美化（所有字体大小引用开头变量）
+# 6. 应用显示设置并自定义
 # ============================================
-ax.set_xlabel('输入变量 $x$', fontsize=FONT_SIZE_LABEL)
-ax.set_ylabel('输出响应 $y$', fontsize=FONT_SIZE_LABEL)
-# ax.set_title('图 2-1  高斯过程回归（Kriging）预测示意图', fontsize=FONT_SIZE_TITLE, weight='bold')
-ax.legend(loc='upper right', fontsize=FONT_SIZE_LEGEND, framealpha=0.9)
+disp = config.apply_display_settings(ax)
+
+if disp.get('show_axis_labels'):
+    ax.set_xlabel('输入变量 $x$')
+    ax.set_ylabel('输出响应 $y$')
+
+if disp.get('show_title'):
+    ax.set_title('高斯过程回归（Kriging）预测示意图')
+
+if disp.get('show_legend'):
+    ax.legend(loc='upper right', framealpha=0.9)
+
 ax.set_xlim(0, 1)
 ax.set_ylim(-1.8, 2.0)
-ax.grid(True, alpha=0.3, linestyle='--')
-ax.tick_params(labelsize=FONT_SIZE_TICK)
 
-plt.tight_layout()
-plt.savefig('Kriging_Illustration.pdf', bbox_inches='tight', transparent=True)
-plt.savefig('Kriging_Illustration.png', dpi=300, bbox_inches='tight', transparent=True)
-plt.show()
+# ============================================
+# 7. 保存图片
+# ============================================
+config.save_figure(fig, 'Kriging_Illustration')
+plt.close(fig)
 print("✅ Kriging 示意图已保存为 Kriging_Illustration.png")
